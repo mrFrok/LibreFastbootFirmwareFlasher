@@ -2,6 +2,7 @@ import { MaterialPalette, Switch, TextButton } from "@material";
 import { Tr } from "../globals/tr.slint";
 import { StatusColors } from "../globals/status-colors.slint";
 import { Section, FieldRow, Segmented } from "../components/wizard.slint";
+import { KeyboardAction } from "../components/keyboard-action.slint";
 
 export component SettingsPage inherits VerticalLayout {
     in property <bool> is-dark;
@@ -35,6 +36,15 @@ export component SettingsPage inherits VerticalLayout {
 
     // Each scheme's dark-mode primary, as in the classic top bar.
     property <[color]> swatches: [#66B2FF, #ADC6FF, #00C7BF, #7EC16D, #E39C40, #F68792, #BA98F6];
+    property <[string]> swatch-names: [
+        Tr.t("Blue", "Синий", "蓝色", "藍色"),
+        Tr.t("Indigo", "Индиго", "靛蓝", "靛藍"),
+        Tr.t("Teal", "Бирюзовый", "青色", "青色"),
+        Tr.t("Green", "Зелёный", "绿色", "綠色"),
+        Tr.t("Amber", "Янтарный", "琥珀色", "琥珀色"),
+        Tr.t("Rose", "Розовый", "玫瑰色", "玫瑰色"),
+        Tr.t("Violet", "Фиолетовый", "紫色", "紫色"),
+    ];
     property <[float]> scales: [0.85, 1.0, 1.25, 1.5];
     property <[string]> langs: ["en", "ru", "zh-CN", "zh-TW"];
 
@@ -57,10 +67,11 @@ export component SettingsPage inherits VerticalLayout {
             Section {
                 title: Tr.t("Appearance", "Внешний вид", "外观", "外觀");
 
-                FieldRow {
+                theme-row := FieldRow {
                     label: Tr.t("Theme", "Тема", "主题", "主題");
 
                     Segmented {
+                        accessible-label: theme-row.label;
                         segment-width: 96px;
                         y: (parent.height - self.height) / 2;
                         items: [
@@ -76,19 +87,35 @@ export component SettingsPage inherits VerticalLayout {
 
                 FieldRow {
                     label: Tr.t("Colour", "Цвет", "颜色", "顏色");
-                    for c[i] in root.swatches: TouchArea {
-                        width: 28px;
-                        height: 28px;
+                    for c[i] in root.swatches: KeyboardAction {
+                        width: 40px;
+                        height: 40px;
+                        border-radius: 20px;
                         y: (parent.height - self.height) / 2;
+                        accessible-role: radio-button;
+                        accessible-label: root.swatch-names[i];
+                        accessible-checkable: true;
+                        accessible-checked: i == root.scheme;
+                        tooltip: root.swatch-names[i];
+                        tooltip-offset: self.height;
                         clicked => {
                             root.set-scheme(i);
                         }
 
                         Rectangle {
+                            width: 28px;
+                            height: 28px;
                             border-radius: 14px;
                             background: c;
                             border-width: i == root.scheme ? 3px : 0px;
                             border-color: MaterialPalette.on-surface;
+
+                            if i == root.scheme: Image {
+                                source: @image-url("../icons/check.svg");
+                                width: 16px;
+                                height: 16px;
+                                colorize: #141416;
+                            }
                         }
                     }
                 }
@@ -107,10 +134,11 @@ export component SettingsPage inherits VerticalLayout {
                     }
                 }
 
-                FieldRow {
+                size-row := FieldRow {
                     label: Tr.t("Size", "Размер", "大小", "大小");
 
                     Segmented {
+                        accessible-label: size-row.label;
                         y: (parent.height - self.height) / 2;
                         items: ["S", "M", "L", "XL"];
                         current: root.ui-scale < 0.9 ? 0 : root.ui-scale < 1.1 ? 1 : root.ui-scale < 1.4 ? 2 : 3;
@@ -124,11 +152,12 @@ export component SettingsPage inherits VerticalLayout {
             Section {
                 title: Tr.t("Language", "Язык", "语言", "語言");
 
-                FieldRow {
+                language-row := FieldRow {
                     label: Tr.t("Interface language", "Язык интерфейса", "界面语言", "介面語言");
 
                     Segmented {
-                        segment-width: 92px;
+                        accessible-label: language-row.label;
+                        segment-width: 88px;
                         y: (parent.height - self.height) / 2;
                         items: ["English", "Русский", "简体", "繁體"];
                         current: root.lang == "ru" ? 1 : root.lang == "zh-CN" ? 2 : root.lang == "zh-TW" ? 3 : 0;
@@ -227,7 +256,7 @@ export component SettingsPage inherits VerticalLayout {
                     Text {
                         text: Tr.t("for any Android but 17", "для любого Android, кроме 17", "适用于除 17 以外的任何 Android", "適用於除 17 以外的任何 Android");
                         font-size: 13px;
-                        color: StatusColors.warning;
+                        color: StatusColors.warning-text;
                         vertical-alignment: center;
                     }
                 }

@@ -1,16 +1,23 @@
 import { MaterialPalette } from "@material";
 import { Typography } from "../globals/typography.slint";
+import { KeyboardAction } from "keyboard-action.slint";
 
 // One sidebar row: 40px tall with 2px above and below, so rows sit 4px apart.
 // The selection is a surface step, not a pill; the weight never changes, so
 // the label does not jump when it is selected.
-export component NavItem inherits TouchArea {
+export component NavItem inherits KeyboardAction {
     in property <string> label;
     in property <bool> selected;
     in property <image> icon;
     in property <image> icon-active;
+    in property <bool> compact;
 
-    height: 44px;
+    height: root.compact ? 48px : 44px;
+    border-radius: 10px;
+    accessible-label: root.label;
+    accessible-item-selected: root.selected;
+    tooltip: root.compact ? root.label : "";
+    tooltip-offset: root.height;
 
     Rectangle {
         y: 2px;
@@ -26,8 +33,9 @@ export component NavItem inherits TouchArea {
         }
 
         HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
+            alignment: root.compact ? center : stretch;
+            padding-left: root.compact ? 0px : 12px;
+            padding-right: self.padding-left;
             spacing: 12px;
 
             Image {
@@ -40,7 +48,7 @@ export component NavItem inherits TouchArea {
                     : MaterialPalette.on-surface-variant;
             }
 
-            Text {
+            if !root.compact: Text {
                 text: root.label;
                 font-size: Typography.label-large-size;
                 font-weight: Typography.label-large-weight;

@@ -96,6 +96,8 @@ export component InstallPage inherits VerticalLayout {
         + (root.minutes > 0 ? root.minutes + Tr.t(" min ", " мин ", " 分 ", " 分 ") : "")
         + root.seconds + Tr.t(" s", " с", " 秒", " 秒");
 
+    in property <bool> confirmation-open;
+
     callback install-deps();
     callback pick-zip();
     callback pick-folder();
@@ -567,6 +569,11 @@ export component InstallPage inherits VerticalLayout {
                 text: root.arb-checking
                     ? Tr.t("Checking the phone's ARB…", "Проверяю ARB смартфона…", "正在检查手机的 ARB…", "正在檢查手機的 ARB…")
                     : Tr.t("Install firmware", "Установить прошивку", "安装固件", "安裝韌體");
+                property <bool> dialog-open: root.confirmation-open;
+                changed dialog-open => {
+                    if self.enabled && !self.dialog-open { self.focus(); }
+                }
+
                 clicked => {
                     root.install();
                 }
@@ -610,7 +617,7 @@ export component InstallPage inherits VerticalLayout {
             Text {
                 text: Tr.t("Don't unplug the phone and don't close the app", "Не отключайте смартфон и не закрывайте программу", "请勿断开手机，也不要关闭程序", "請勿中斷手機連接，也不要關閉程式");
                 font-size: 14px;
-                color: StatusColors.warning;
+                color: StatusColors.warning-text;
             }
         }
 

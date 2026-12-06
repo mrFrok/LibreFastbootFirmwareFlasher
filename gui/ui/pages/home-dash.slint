@@ -5,6 +5,7 @@ import {
     TextButton,
 } from "@material";
 import { StatusColors } from "../globals/status-colors.slint";
+import { KeyboardAction } from "../components/keyboard-action.slint";
 import { Tr } from "../globals/tr.slint";
 import { DeviceInfo } from "../structs.slint";
 
@@ -32,10 +33,12 @@ component Fact inherits VerticalLayout {
     }
 }
 
-export component LinkRow inherits TouchArea {
+export component LinkRow inherits KeyboardAction {
     in property <image> icon;
     in property <string> text;
     height: 40px;
+    border-radius: 10px;
+    accessible-label: root.text;
 
     Rectangle {
         border-radius: 10px;
@@ -110,6 +113,7 @@ export component HomeDash inherits VerticalLayout {
             text: Tr.t("Firmware for Realme, OnePlus and OPPO phones on Snapdragon", "Прошивка смартфонов Realme, OnePlus и OPPO на Snapdragon", "为搭载骁龙的 Realme、一加和 OPPO 手机刷机", "為搭載 Snapdragon 的 Realme、OnePlus 和 OPPO 手機刷機");
             font-size: 14px;
             color: MaterialPalette.on-surface-variant;
+            wrap: word-wrap;
         }
     }
 
@@ -152,6 +156,7 @@ export component HomeDash inherits VerticalLayout {
                         font-size: 20px;
                         font-weight: 500;
                         color: MaterialPalette.on-surface;
+                        wrap: word-wrap;
                     }
 
                     Text {
@@ -160,6 +165,7 @@ export component HomeDash inherits VerticalLayout {
                             : Tr.t("Connect it with a USB cable — it is found on its own", "Подключите его кабелем USB — он найдётся сам", "用 USB 数据线连接即可自动识别", "用 USB 傳輸線連接即可自動識別");
                         font-size: 14px;
                         color: MaterialPalette.on-surface-variant;
+                        wrap: word-wrap;
                     }
                 }
             }
@@ -213,11 +219,13 @@ export component HomeDash inherits VerticalLayout {
 
         Rectangle {
             horizontal-stretch: 2;
-            preferred-width: 100px;
+            preferred-width: 160px;
+            height: version-content.preferred-height;
+            y: 0px;
             border-radius: 20px;
             background: root.update-version != "" ? StatusColors.success-container : MaterialPalette.surface-container;
 
-            VerticalLayout {
+            version-content := VerticalLayout {
                 padding: 20px;
                 spacing: 8px;
                 alignment: start;
@@ -254,7 +262,7 @@ export component HomeDash inherits VerticalLayout {
 
         Rectangle {
             horizontal-stretch: 3;
-            preferred-width: 150px;
+            preferred-width: 312px;
             border-radius: 20px;
             background: MaterialPalette.surface-container;
 
@@ -312,7 +320,4 @@ export component HomeDash inherits VerticalLayout {
         }
     }
 
-    Rectangle {
-        vertical-stretch: 1;
-    }
 }

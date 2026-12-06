@@ -3,17 +3,24 @@ import {
     CheckState,
     FilledButton,
     MaterialPalette,
+    ScrollView,
     TextButton,
 } from "@material";
 import { StatusColors } from "../globals/status-colors.slint";
 import { Tr } from "../globals/tr.slint";
 import { FieldRow, Segmented } from "../components/wizard.slint";
+import { KeyboardAction } from "../components/keyboard-action.slint";
 
 // A toggle for one partition to leave alone.
-component SkipChip inherits TouchArea {
+component SkipChip inherits KeyboardAction {
     in property <string> text;
     in-out property <bool> checked;
     height: 32px;
+    border-radius: 8px;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
     // Partition names are set in mono; a check icon, not a ✓ glyph, marks
     // the chosen ones.
     width: label.preferred-width + (root.checked ? 44px : 28px);
@@ -50,28 +57,42 @@ component SkipChip inherits TouchArea {
     }
 }
 
-// One of the two modem routes, when the firmware's Android is unknown.
-component RouteChip inherits TouchArea {
+// One of the two mutually exclusive routes when the Android version is unknown.
+component RouteChoice inherits KeyboardAction {
     in property <string> text;
     in property <bool> checked;
-    // As tall as the row, so the chip sits level with its label.
     height: 44px;
-    width: label.preferred-width + 28px;
+    width: label.preferred-width + 36px;
+    border-radius: 8px;
+    accessible-role: radio-button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
 
-    Rectangle {
-        height: 32px;
-        y: (parent.height - self.height) / 2;
-        border-radius: 8px;
-        background: root.checked ? MaterialPalette.secondary-container
-            : root.has-hover ? MaterialPalette.on-surface.with-alpha(0.06) : transparent;
-        border-width: root.checked ? 0px : 1px;
-        border-color: MaterialPalette.outline;
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 4px;
+
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 8px;
+            border-width: 2px;
+            border-color: root.checked ? MaterialPalette.primary : MaterialPalette.on-surface-variant;
+
+            if root.checked: Rectangle {
+                width: 8px;
+                height: 8px;
+                background: MaterialPalette.primary;
+                border-radius: 4px;
+            }
+        }
 
         label := Text {
             text: root.text;
             font-size: 13px;
-            color: root.checked ? MaterialPalette.on-secondary-container : MaterialPalette.on-surface;
-            horizontal-alignment: center;
+            color: MaterialPalette.on-surface;
             vertical-alignment: center;
         }
     }
@@ -82,7 +103,7 @@ component RouteChip inherits TouchArea {
 // fixed.
 // kind: 0 ARB found (red), 1 no ARB found (reminder), 2 MediaTek preloader,
 //       3 summary, 4 the phone's ARB is above the firmware's (refused)
-export component ConfirmSheet inherits Rectangle {
+export component ConfirmSheet inherits FocusScope {
     in property <int> kind;
     // ARB of the firmware when kind is 0; -1 when unknown.
     in property <int> arb;
@@ -141,17 +162,50 @@ export component ConfirmSheet inherits Rectangle {
     callback change-chip();
     callback install();
 
-    TouchArea { }
-
     width: 100%;
     height: 100%;
-    background: StatusColors.scrim;
+    focus-on-tab-navigation: false;
     property <bool> danger: root.kind == 0 || root.kind == 4;
-    property <color> accent: root.danger ? MaterialPalette.error : StatusColors.warning;
-    // Placed by hand: centring through nested layouts squeezed the card below
-    // the height its wrapped text needs.
-            Rectangle {
-        width: 580px;
+    property <color> accent: root.danger ? MaterialPalette.error : StatusColors.warning-text;
+    private property <string> summary-title: root.route-needed && root.route-choice == 0
+        ? Tr.t("Choose how to flash the modem", "Выберите режим прошивки модема", "选择调制解调器刷写模式", "選擇數據機刷寫模式")
+        : Tr.t("Confirm firmware installation", "Подтвердите установку прошивки", "确认安装固件", "確認安裝韌體");
+    private property <string> modem-label: Tr.t("Modem", "Модем", "调制解调器", "數據機");
+    private property <string> warning-title: root.kind == 0
+        ? Tr.t("This firmware has ARB ", "В прошивке ARB ", "此固件的 ARB 为 ", "此韌體的 ARB 為 ") + root.arb
+        : root.kind == 1 && root.arb >= 0 ? Tr.t("This firmware has no ARB", "В прошивке нет ARB", "此固件没有 ARB", "此韌體沒有 ARB")
+        : root.kind == 1 ? Tr.t("This firmware's ARB is unknown", "ARB прошивки неизвестен", "此固件的 ARB 未知", "此韌體的 ARB 未知")
+        : root.kind == 4 ? Tr.t("The phone has ARB ", "На смартфоне ARB ", "手机的 ARB 为 ", "手機的 ARB 為 ") + root.phone-arb
+            + Tr.t(", the firmware only ", ", а в прошивке только ", "，而固件只有 ", "，而韌體只有 ") + root.arb
+        : Tr.t("This firmware contains a preloader", "В прошивке есть preloader", "此固件包含 preloader", "此韌體包含 preloader");
+
+    capture-key-pressed(event) => {
+        if event.text == Key.Escape {
+            root.cancel();
+            return accept;
+        }
+        reject
+    }
+
+    key-pressed(event) => {
+        if event.text == Key.PageDown {
+            scroll.content-y = max(min(0px, scroll.visible-height - scroll.content-height), scroll.content-y - scroll.visible-height);
+            return accept;
+        }
+        if event.text == Key.PageUp {
+            scroll.content-y = min(0px, scroll.content-y + scroll.visible-height);
+            return accept;
+        }
+        reject
+    }
+
+    Rectangle { background: StatusColors.scrim; }
+
+    Rectangle {
+        accessible-role: groupbox;
+        accessible-label: root.kind == 3 ? root.summary-title : root.warning-title;
+        width: min(592px, root.width - 32px);
+        height: min(root.height - 32px, body.preferred-height + footer.height + (root.danger ? 6px : 0px));
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         border-radius: 20px;
@@ -159,17 +213,25 @@ export component ConfirmSheet inherits Rectangle {
         border-width: root.danger ? 2px : 1px;
         border-color: root.danger ? MaterialPalette.error : MaterialPalette.outline-variant;
         clip: true;
-        height: card.preferred-height;
 
-        card := VerticalLayout {
-                    // Red band on top: the one thing that must not be missed.
-                    if root.danger: Rectangle {
-                height: 6px;
-                background: MaterialPalette.error;
-            }
+        if root.danger: Rectangle {
+            y: 0px;
+            height: 6px;
+            background: MaterialPalette.error;
+        }
 
-            VerticalLayout {
+        scroll := ScrollView {
+            y: root.danger ? 6px : 0px;
+            height: parent.height - self.y - footer.height;
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: body.preferred-height;
+
+            body := VerticalLayout {
+                width: scroll.visible-width;
+                height: self.preferred-height;
                 padding: 24px;
+                padding-bottom: 12px;
                 spacing: 14px;
                 // A refusal has no second step.
                 if root.kind != 4: Text {
@@ -180,7 +242,7 @@ export component ConfirmSheet inherits Rectangle {
                 }
 
                 // ── Warning step ─────────────────────────────────
-                        if root.kind != 3: HorizontalLayout {
+                if root.kind != 3: HorizontalLayout {
                     spacing: 12px;
 
                     Image {
@@ -192,13 +254,7 @@ export component ConfirmSheet inherits Rectangle {
 
                     Text {
                         width: 492px;
-                        text: root.kind == 0 ? Tr.t("This firmware has ARB ", "В прошивке ARB ", "此固件的 ARB 为 ", "此韌體的 ARB 為 ") + root.arb
-                            // 0 and "could not read" are different answers.
-                            : root.kind == 1 && root.arb >= 0 ? Tr.t("This firmware has no ARB", "В прошивке нет ARB", "此固件没有 ARB", "此韌體沒有 ARB")
-                            : root.kind == 1 ? Tr.t("This firmware's ARB is unknown", "ARB прошивки неизвестен", "此固件的 ARB 未知", "此韌體的 ARB 未知")
-                            : root.kind == 4 ? Tr.t("The phone has ARB ", "На смартфоне ARB ", "手机的 ARB 为 ", "手機的 ARB 為 ") + root.phone-arb
-                            + Tr.t(", the firmware only ", ", а в прошивке только ", "，而固件只有 ", "，而韌體只有 ") + root.arb
-                            : Tr.t("This firmware contains a preloader", "В прошивке есть preloader", "此固件包含 preloader", "此韌體包含 preloader");
+                        text: root.warning-title;
                         font-size: 19px;
                         font-weight: 500;
                         color: root.accent;
@@ -227,7 +283,7 @@ export component ConfirmSheet inherits Rectangle {
                                 "未檢查手機的 ARB：無法從手機讀取 xbl_config。");
                     font-size: 13px;
                     font-weight: 500;
-                    color: StatusColors.warning;
+                    color: StatusColors.warning-text;
                     wrap: word-wrap;
                 }
 
@@ -317,7 +373,7 @@ export component ConfirmSheet inherits Rectangle {
                                     ? Tr.t("This can also brick the phone. At your own risk.", "Это тоже может превратить смартфон в «кирпич». Только на свой страх и риск.", "这同样可能导致手机变砖。风险自负。", "這同樣可能導致手機變磚。風險自負。")
                                     : Tr.t("Sometimes keeps the phone's current ARB, but can also brick it. At your own risk.", "Иногда помогает сохранить текущий ARB смартфона, но тоже может превратить его в «кирпич». Только на свой страх и риск.", "有时可以保留手机当前的 ARB，但同样可能导致变砖。风险自负。", "有時可以保留手機目前的 ARB，但同樣可能導致變磚。風險自負。");
                                 font-size: 12px;
-                                color: root.danger ? MaterialPalette.error : StatusColors.warning;
+                                color: root.danger ? MaterialPalette.error : StatusColors.warning-text;
                                 wrap: word-wrap;
                             }
                         }
@@ -325,8 +381,8 @@ export component ConfirmSheet inherits Rectangle {
                 }
 
                 // ── Summary step ─────────────────────────────────
-                        if root.kind == 3: Text {
-                    text: Tr.t("Ready to install", "Всё готово к установке", "一切就绪，可以安装", "一切就緒，可以安裝");
+                if root.kind == 3: Text {
+                    text: root.summary-title;
                     font-size: 22px;
                     font-weight: 500;
                     color: MaterialPalette.on-surface;
@@ -387,14 +443,14 @@ export component ConfirmSheet inherits Rectangle {
                             text: root.wrong-device + Tr.t(" — not this phone?", " — не этот смартфон?", " —— 不是这台手机？", " —— 不是這台手機？");
                             font-size: 14px;
                             font-weight: 500;
-                            color: StatusColors.warning;
+                            color: StatusColors.warning-text;
                             vertical-alignment: center;
                         }
                     }
 
                     if root.modem-bootloader: FieldRow {
                         label-width: 150px;
-                        label: "Modem";
+                        label: root.modem-label;
 
                         Text {
                             text: root.refused
@@ -406,28 +462,34 @@ export component ConfirmSheet inherits Rectangle {
                                 : Tr.t("through the bootloader, as for Android 16 and older", "через bootloader, как для Android 16 и ниже", "经由 bootloader，适用于 Android 16 及更早版本", "經由 bootloader，適用於 Android 16 及更早版本");
                             font-size: 14px;
                             font-weight: 500;
-                            color: root.refused ? MaterialPalette.error : root.modem-bootloader-forced && !root.bootloader-model ? StatusColors.warning : MaterialPalette.on-surface-variant;
+                            color: root.refused ? MaterialPalette.error : root.modem-bootloader-forced && !root.bootloader-model ? StatusColors.warning-text : MaterialPalette.on-surface-variant;
                             vertical-alignment: center;
                         }
                     }
 
                     if root.route-needed: FieldRow {
                         label-width: 150px;
-                        label: "Modem";
+                        label: root.modem-label;
 
-                        RouteChip {
-                            text: Tr.t("through the bootloader", "через bootloader", "经由 bootloader", "經由 bootloader");
-                            checked: root.route-choice == 1;
-                            clicked => {
-                                root.route-choice = 1;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            accessible-role: radio-group;
+                            accessible-label: root.modem-label;
+
+                            RouteChoice {
+                                text: Tr.t("through the bootloader", "через bootloader", "经由 bootloader", "經由 bootloader");
+                                checked: root.route-choice == 1;
+                                clicked => {
+                                    root.route-choice = 1;
+                                }
                             }
-                        }
 
-                        RouteChip {
-                            text: Tr.t("everything in fastbootd", "всё в fastbootd", "全部在 fastbootd", "全部在 fastbootd");
-                            checked: root.route-choice == 2;
-                            clicked => {
-                                root.route-choice = 2;
+                            RouteChoice {
+                                text: Tr.t("everything in fastbootd", "всё в fastbootd", "全部在 fastbootd", "全部在 fastbootd");
+                                checked: root.route-choice == 2;
+                                clicked => {
+                                    root.route-choice = 2;
+                                }
                             }
                         }
                     }
@@ -440,7 +502,7 @@ export component ConfirmSheet inherits Rectangle {
                             "固件未标明 Android 版本。经由 bootloader 是 Android 16 及更早版本的常规方式；用此方式刷写 ColorOS 17 可能导致变砖，因此 Android 17 全部在 fastbootd 中刷写并切换槽位。",
                             "韌體未標明 Android 版本。經由 bootloader 是 Android 16 及更早版本的常規方式；用此方式刷寫 ColorOS 17 可能導致變磚，因此 Android 17 全部在 fastbootd 中刷寫並切換槽位。");
                         font-size: 12px;
-                        color: StatusColors.warning;
+                        color: StatusColors.warning-text;
                         wrap: word-wrap;
                     }
 
@@ -547,7 +609,7 @@ export component ConfirmSheet inherits Rectangle {
                         Text {
                             text: Tr.t("Without copying, the target slot keeps its old images and might not boot.", "Без копирования в целевом слоте останутся старые образы. Смартфон может не загрузиться.", "不复制时，目标槽位保留旧镜像，手机可能无法启动。", "不複製時，目標槽位保留舊映像，手機可能無法開機。");
                             font-size: 12px;
-                            color: StatusColors.warning;
+                             color: StatusColors.warning-text;
                             wrap: word-wrap;
                         }
                     }
@@ -711,6 +773,18 @@ export component ConfirmSheet inherits Rectangle {
                         }
                     }
                 }
+            }
+        }
+
+        footer := Rectangle {
+            y: parent.height - self.height;
+            height: footer-content.preferred-height;
+            background: MaterialPalette.surface-container-highest;
+
+            footer-content := VerticalLayout {
+                padding: 24px;
+                padding-top: 12px;
+                spacing: 12px;
 
                 if root.kind == 3: Rectangle {
                     border-radius: 12px;
@@ -772,6 +846,13 @@ export component ConfirmSheet inherits Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    changed kind => {
+        if root.kind >= 0 {
+            scroll.content-y = 0px;
+            root.focus();
         }
     }
 }

@@ -449,9 +449,13 @@ licensed MIT (see `gui/material-1.19.1/LICENSE.md`). It is versioned in lockstep
 with Slint, so it is refreshed from the tag matching the `slint` dependency.
 `gui/build.rs` registers it as the `@material` library.
 
-One local change, to repeat on every refresh: `MaterialTypography.medium` in
-`ui/styling/material_typography.slint` is 500 (the Material 3 value) instead of
-upstream's 600, which made buttons and labels too heavy.
+Local changes to carry over on refresh:
+- `MaterialTypography.medium` in `ui/styling/material_typography.slint` is 500
+  (the Material 3 value) instead of upstream's 600.
+- `FilledButton` forwards focus to its base button so the installation dialog
+  can return keyboard focus to the button that opened it.
+- `FocusTouchArea` clears its keyboard pressed state on focus loss, including
+  when a popup opens before the activating key is released.
 
 ### Vendored fontique
 

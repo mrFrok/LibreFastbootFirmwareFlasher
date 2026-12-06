@@ -1,7 +1,7 @@
 // LibreFastbootFirmwareFlasher — Material Design 3 GUI (Slint built-in material)
 
 import { Palette } from "std-widgets.slint";
-import { MaterialPalette, MaterialWindow } from "@material";
+import { MaterialPalette, MaterialWindow, ScrollView } from "@material";
 import { Tr } from "globals/tr.slint";
 import { LfffScheme, AppScheme } from "globals/lfff-scheme.slint";
 import { ConfirmAction } from "globals/confirm-action.slint";
@@ -243,109 +243,36 @@ export component MainWindow inherits MaterialWindow {
     callback save-scheme(int);
     callback save-translucent(bool);
 
-    // One transition for every switch that repaints the whole window: scale,
-    // light/dark, language and colour scheme. A circle of the destination
-    // colour grows from the control that was clicked until it covers the
-    // window; the change is applied underneath, then the circle is hidden.
-    //
-    // The growth is started from a root-level `changed` handler rather than
-    // from the child's callback. That is how the scale transition was already
-    // written, and it is the difference that made the first attempts at a theme
-    // animation do nothing.
-    //
-    // kind: 1 scale, 2 light/dark, 3 language, 4 colour scheme
-    private property <int> pending-kind: 0;
-    private property <bool> pending-dark: true;
-    private property <string> pending-lang: "en";
-    private property <int> pending-scheme: 0;
-    private property <bool> pending-translucent: false;
-    in-out property <int> transition-request: 0;
-
-    // Progress rather than a diameter, with visibility as a separate flag: the
-    // circle has to snap back to nothing after the swap, and hiding it is
-    // instant where animating a length back to zero is not.
-    private property <bool> reveal-visible: false;
-    private property <float> reveal-p: 0.0;
-    private property <length> reveal-cx: 0px;
-    private property <length> reveal-cy: 0px;
-    private property <length> reveal-max: 2 * Math.sqrt(
-        (root.width / 1px) * (root.width / 1px)
-        + (root.height / 1px) * (root.height / 1px)) * 1px;
-    // Only the scheme switch is tinted, and it uses primaryContainer because
-    // every scheme's `background` is the same near-neutral #141416 — a circle
-    // painted in that said nothing about the colour being moved to. Light/dark
-    // and the rest stay on the background they are heading for: there is no new
-    // accent to announce, and tinting them would make the switch shout.
-    //
-    // Translucent so the sweep reads as tinted glass rather than a slab. At 0.6
-    // the swap underneath is faintly visible, which is the trade for seeing the
-    // interface through the wash.
-    private property <color> reveal-color:
-          root.pending-kind == 4
-        ? (root.is-dark ? LfffScheme.scheme-of(root.as-scheme(root.pending-scheme)).dark.primaryContainer
-        : LfffScheme.scheme-of(root.as-scheme(root.pending-scheme)).light.primaryContainer).with-alpha(0.6)
-        : root.pending-kind == 2
-        ? (root.pending-dark ? LfffScheme.schemes.dark.background
-        : LfffScheme.schemes.light.background).with-alpha(0.6)
-        : MaterialPalette.background.with-alpha(0.6);
-    animate reveal-p {
-        duration: 420ms;
-        easing: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+    function change-theme(dark: bool) {
+        if dark != root.is-dark {
+            root.is-dark = dark;
+            root.save-theme(dark);
+        }
     }
 
-    pure function as-scheme(i: int) -> AppScheme {
-        return i == 1 ? AppScheme.indigo
-            : i == 2 ? AppScheme.teal
-            : i == 3 ? AppScheme.green
-            : i == 4 ? AppScheme.amber
-            : i == 5 ? AppScheme.rose
-            : i == 6 ? AppScheme.violet
-            : AppScheme.blue;
+    function change-language(language: string) {
+        if language != root.lang {
+            root.lang = language;
+            root.save-lang(language);
+        }
     }
 
-    // Each switch grows from roughly its own place in the top bar.
-    function start-transition(kind: int, cx: length) {
-        root.pending-kind = kind;
-        root.reveal-cx = cx;
-        root.reveal-cy = 24px;
-        root.transition-request += 1;
+    function change-scheme(index: int) {
+        if index != root.scheme {
+            root.scheme = index;
+            root.save-scheme(index);
+        }
     }
 
-    changed transition-request => {
-        root.reveal-visible = true;
-        root.reveal-p = 1.0;
-        transition-timer.running = true;
-    }
-
-    transition-timer := Timer {
-        // Just past the 420ms expansion, so the swap lands under a circle that
-        // already covers the window.
-        interval: 450ms;
-        running: false;
-        triggered => {
-            self.running = false;
-            if root.pending-kind == 1 { root.apply-pending-scale(); }
-            if root.pending-kind == 2 {
-                root.is-dark = root.pending-dark;
-                root.save-theme(root.is-dark);
-            }
-            if root.pending-kind == 3 {
-                root.lang = root.pending-lang;
-                root.save-lang(root.lang);
-            }
-            if root.pending-kind == 4 {
-                root.scheme = root.pending-scheme;
-                root.translucent = root.pending-translucent;
-                root.save-scheme(root.scheme);
-                root.save-translucent(root.translucent);
-            }
-            root.reveal-visible = false;
-            root.reveal-p = 0.0;
+    function change-translucency(on: bool) {
+        if on != root.translucent {
+            root.translucent = on;
+            root.save-translucent(on);
         }
     }
 
     changed pending-scale => {
-        if pending-scale > 0 { root.start-transition(1, root.width - 250px); }
+        if pending-scale > 0 { root.apply-pending-scale(); }
     }
 
     // Page transition
@@ -544,11 +471,13 @@ export component MainWindow inherits MaterialWindow {
 
     // ── Root layout ───────────────────────────────────────────────────────────
     HorizontalLayout {
+        x: 0px;
         width: 100%;
         height: 100%;
 
         // ── Sidebar ──────────────────────────────────────────────────────────
         if !root.classic-ui: AppNav {
+            compact: root.width < 960px;
             page: root.page == 14 ? 5 : root.page == 10 ? 0 : (root.page == 11 || root.on-tool-page) ? 1
                 : root.page == 5 ? 2 : root.page == 12 ? 3 : root.page == 6 ? 4 : -1;
             tool: root.on-tool-page ? root.current-tool : 0;
@@ -578,31 +507,13 @@ export component MainWindow inherits MaterialWindow {
                 lang: root.lang;
                 is-dark: root.is-dark;
                 scheme: root.scheme;
-                set-scheme(i) => {
-                    if i != root.scheme {
-                        root.pending-scheme = i;
-                        root.pending-translucent = root.translucent;
-                        root.start-transition(4, root.width - 162px);
-                    }
-                }
+                set-scheme(i) => { root.change-scheme(i); }
                 translucent: root.translucent;
-                set-translucent(t) => {
-                    root.pending-scheme = root.scheme;
-                    root.pending-translucent = t;
-                    root.start-transition(4, root.width - 162px);
-                }
+                set-translucent(t) => { root.change-translucency(t); }
                 ui-scale: root.ui-scale;
                 set-scale(v) => { root.set-scale(v); root.ui-scale = v; }
-                set-lang(l) => {
-                    if l != root.lang {
-                        root.pending-lang = l;
-                        root.start-transition(3, root.width - 134px);
-                    }
-                }
-                toggle-theme => {
-                    root.pending-dark = !root.is-dark;
-                    root.start-transition(2, root.width - 41px);
-                }
+                set-lang(l) => { root.change-language(l); }
+                toggle-theme => { root.change-theme(!root.is-dark); }
             }
 
             if !root.classic-ui && root.on-tool-page: HorizontalLayout {
@@ -747,6 +658,7 @@ export component MainWindow inherits MaterialWindow {
 
                         if root.page == 10: InstallPage {
                             view: root.install-view;
+                            confirmation-open: root.confirmation-open;
                             arb-checking: root.arb-checking;
                             deps-state: root.deps-state;
                             deps-missing: root.deps-missing;
@@ -863,15 +775,25 @@ export component MainWindow inherits MaterialWindow {
                             }
                         }
 
-                        if root.page == 14: HomeDash {
-                            device: root.device;
-                            chip: root.chip;
-                            unauthorized: root.device-unauthorized;
-                            app-version: root.app-version;
-                            update-version: root.update-known ? root.update-version : "";
-                            install => { root.page = 10; }
-                            show-update => { root.show-update-dialog = true; }
-                            open-url(u) => { root.open-url(u); }
+                        if root.page == 14: home-scroll := ScrollView {
+                            horizontal-scrollbar-policy: always-off;
+                            content-width: self.visible-width;
+                            content-height: dashboard.preferred-height;
+
+                            dashboard := HomeDash {
+                                x: (home-scroll.visible-width - self.width) / 2;
+                                y: 0px;
+                                width: min(1040px, home-scroll.visible-width);
+                                height: self.preferred-height;
+                                device: root.device;
+                                chip: root.chip;
+                                unauthorized: root.device-unauthorized;
+                                app-version: root.app-version;
+                                update-version: root.update-known ? root.update-version : "";
+                                install => { root.page = 10; }
+                                show-update => { root.show-update-dialog = true; }
+                                open-url(u) => { root.open-url(u); }
+                            }
                         }
 
                         if root.page == 11: ToolsGrid {
@@ -910,31 +832,11 @@ export component MainWindow inherits MaterialWindow {
                                 root.sound = on;
                                 root.set-sound(on);
                             }
-                            set-dark(d) => {
-                                if d != root.is-dark {
-                                    root.pending-dark = d;
-                                    root.start-transition(2, root.width / 2);
-                                }
-                            }
-                            set-scheme(i) => {
-                                if i != root.scheme {
-                                    root.pending-scheme = i;
-                                    root.pending-translucent = root.translucent;
-                                    root.start-transition(4, root.width / 2);
-                                }
-                            }
-                            set-translucent(t) => {
-                                root.pending-scheme = root.scheme;
-                                root.pending-translucent = t;
-                                root.start-transition(4, root.width / 2);
-                            }
+                            set-dark(d) => { root.change-theme(d); }
+                            set-scheme(i) => { root.change-scheme(i); }
+                            set-translucent(t) => { root.change-translucency(t); }
                             set-scale(v) => { root.set-scale(v); root.ui-scale = v; }
-                            set-lang(l) => {
-                                if l != root.lang {
-                                    root.pending-lang = l;
-                                    root.start-transition(3, root.width / 2);
-                                }
-                            }
+                            set-lang(l) => { root.change-language(l); }
                             browse-output-dir => { root.browse-output-dir(); }
                             clear-cache => { root.clear-cache(); }
                             forget-chips => { root.forget-chips(); }
@@ -1094,55 +996,78 @@ export component MainWindow inherits MaterialWindow {
         }
     }
 
-    if root.sheet > 0: ConfirmSheet {
-        kind: root.sheet - 1;
-        arb: root.fw-arb;
-        phone-arb: root.phone-arb;
-        phone-arb-why: root.phone-arb-why;
-        phone: root.device.name;
-        chip-name: root.chip == 1 ? "Snapdragon" : "MediaTek";
-        wrong-device: root.fw-wrong-device;
-        rebuild-super: root.rebuild-super;
-        // Forced in Settings, or by default for firmware up to Android 16.
-        modem-bootloader: root.chip == 1 && (root.modem-bootloader || root.bootloader-model || (root.fw-android > 0 && root.fw-android < 17));
-        bootloader-model: root.bootloader-model;
-        modem-bootloader-forced: root.modem-bootloader;
-        fw-android: root.fw-android;
-        route-needed: root.chip == 1 && !root.modem-bootloader && !root.bootloader-model && root.fw-android < 0;
-        route-choice <=> root.route-choice;
-        super-plan: root.super-plan;
-        custom-rom <=> root.custom-rom;
-        root-fork <=> root.root-fork;
-        root-manager <=> root.root-manager;
-        firmware: root.fw-name + " · " + root.fw-parts + Tr.t(" parts", " разделов", " 个分区", " 個分割區");
-        // One checkbox per warning kind: xbl/abl for ARB, preloader for MTK.
-        skip-checked: root.sheet == 3 ? root.skip-preloader : root.skip-xbl-abl;
-        skip-boot <=> root.skip-boot;
-        skip-init-boot <=> root.skip-init-boot;
-        skip-recovery <=> root.skip-recovery;
-        skip-vendor-boot <=> root.skip-vendor-boot;
-        skip-other <=> root.skip-other;
-        copy-skipped-partitions <=> root.copy-skipped-partitions;
-        cancel => { root.sheet = 0; }
-        next => {
-            if root.sheet == 3 {
-                root.skip-preloader = self.skip-checked;
-            } else {
-                root.skip-xbl-abl = self.skip-checked;
+    changed sheet => {
+        if root.sheet > 0 && !confirm-popup.is-open {
+            confirm-popup.show();
+        }
+        if root.sheet == 0 && confirm-popup.is-open {
+            confirm-popup.close();
+        }
+    }
+
+    private property <bool> confirmation-open: confirm-popup.is-open;
+    changed confirmation-open => {
+        if !root.confirmation-open { root.sheet = 0; }
+    }
+
+    confirm-popup := PopupWindow {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        close-policy: no-auto-close;
+        forward-focus: confirm-sheet;
+
+        confirm-sheet := ConfirmSheet {
+            kind: root.sheet - 1;
+            arb: root.fw-arb;
+            phone-arb: root.phone-arb;
+            phone-arb-why: root.phone-arb-why;
+            phone: root.device.name;
+            chip-name: root.chip == 1 ? "Snapdragon" : "MediaTek";
+            wrong-device: root.fw-wrong-device;
+            rebuild-super: root.rebuild-super;
+            // Forced in Settings, or by default for firmware up to Android 16.
+            modem-bootloader: root.chip == 1 && (root.modem-bootloader || root.bootloader-model || (root.fw-android > 0 && root.fw-android < 17));
+            bootloader-model: root.bootloader-model;
+            modem-bootloader-forced: root.modem-bootloader;
+            fw-android: root.fw-android;
+            route-needed: root.chip == 1 && !root.modem-bootloader && !root.bootloader-model && root.fw-android < 0;
+            route-choice <=> root.route-choice;
+            super-plan: root.super-plan;
+            custom-rom <=> root.custom-rom;
+            root-fork <=> root.root-fork;
+            root-manager <=> root.root-manager;
+            firmware: root.fw-name + " · " + root.fw-parts + Tr.t(" parts", " разделов", " 个分区", " 個分割區");
+            // One checkbox per warning kind: xbl/abl for ARB, preloader for MTK.
+            skip-checked: root.sheet == 3 ? root.skip-preloader : root.skip-xbl-abl;
+            skip-boot <=> root.skip-boot;
+            skip-init-boot <=> root.skip-init-boot;
+            skip-recovery <=> root.skip-recovery;
+            skip-vendor-boot <=> root.skip-vendor-boot;
+            skip-other <=> root.skip-other;
+            copy-skipped-partitions <=> root.copy-skipped-partitions;
+            cancel => { root.sheet = 0; }
+            next => {
+                if root.sheet == 3 {
+                    root.skip-preloader = self.skip-checked;
+                } else {
+                    root.skip-xbl-abl = self.skip-checked;
+                }
+                root.sheet = 4;
             }
-            root.sheet = 4;
-        }
-        // Back to the warning, keeping its checkbox; with no warning, close.
-        back => {
-            root.sheet = root.first-sheet() == 4 ? 0 : root.first-sheet();
-        }
-        change-chip => {
-            root.sheet = 0;
-            root.choose-chip(0);
-        }
-        install => {
-            root.sheet = 0;
-            root.run-install();
+            // Back to the warning, keeping its checkbox; with no warning, close.
+            back => {
+                root.sheet = root.first-sheet() == 4 ? 0 : root.first-sheet();
+            }
+            change-chip => {
+                root.sheet = 0;
+                root.choose-chip(0);
+            }
+            install => {
+                root.sheet = 0;
+                root.run-install();
+            }
         }
     }
 
@@ -1193,14 +1118,4 @@ export component MainWindow inherits MaterialWindow {
         download => { root.open-update-url(); }
     }
 
-    Rectangle {
-        z: 201;
-        visible: root.reveal-visible;
-        x: root.reveal-cx - self.width / 2;
-        y: root.reveal-cy - self.height / 2;
-        width: root.reveal-p * root.reveal-max;
-        height: self.width;
-        border-radius: self.width / 2;
-        background: root.reveal-color;
-    }
 }

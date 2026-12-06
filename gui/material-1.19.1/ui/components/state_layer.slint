@@ -86,6 +86,11 @@ export component FocusTouchArea inherits TouchArea {
 
     forward_focus: focus_scope;
 
+    changed has_focus => {
+        // A popup can take focus before the activating key is released.
+        if !root.has_focus { root.enter_pressed = false; }
+    }
+
     focus_scope := FocusScope {
         x: 0;
         width: 0px;

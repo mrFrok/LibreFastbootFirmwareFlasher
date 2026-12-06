@@ -1,4 +1,5 @@
-import { CircularProgressIndicator, MaterialPalette } from "@material";
+import { CircularProgressIndicator, MaterialPalette, ScrollView } from "@material";
+import { KeyboardAction } from "keyboard-action.slint";
 import { StatusColors } from "../globals/status-colors.slint";
 import { NavItem } from "../components/nav.slint";
 import { Tr } from "../globals/tr.slint";
@@ -147,8 +148,9 @@ export component Notice inherits Rectangle {
 }
 
 // One of the two chip choices.
-export component ChipCard inherits TouchArea {
+export component ChipCard inherits KeyboardAction {
     in property <string> title;
+    accessible-label: root.title;
     in property <string> text;
     in property <bool> selected;
     min-height: 92px;
@@ -209,14 +211,20 @@ export component Segmented inherits Rectangle {
     callback selected(int);
     height: 36px;
     width: self.segment-width * root.items.length;
+    accessible-role: radio-group;
     border-radius: 18px;
     border-width: 1px;
     border-color: MaterialPalette.outline;
     clip: true;
-    for item[i] in root.items: TouchArea {
+    for item[i] in root.items: KeyboardAction {
         x: i * root.segment-width;
         width: root.segment-width;
         height: parent.height;
+        border-radius: 4px;
+        accessible-role: radio-button;
+        accessible-label: item;
+        accessible-checkable: true;
+        accessible-checked: i == root.current;
         clicked => {
             root.selected(i);
         }
@@ -225,11 +233,25 @@ export component Segmented inherits Rectangle {
             background: i == root.current ? MaterialPalette.secondary-container
                 : parent.has-hover ? MaterialPalette.on-surface.with-alpha(0.08) : transparent;
 
-            Text {
-                text: item;
-                font-size: 13px;
-                font-weight: 500;
-                color: i == root.current ? MaterialPalette.on-secondary-container : MaterialPalette.on-surface;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 4px;
+
+                if i == root.current: Image {
+                    source: @image-url("../icons/check.svg");
+                    width: 12px;
+                    height: 12px;
+                    y: (parent.height - self.height) / 2;
+                    colorize: MaterialPalette.on-secondary-container;
+                }
+
+                Text {
+                    text: item;
+                    font-size: 13px;
+                    font-weight: 500;
+                    color: i == root.current ? MaterialPalette.on-secondary-container : MaterialPalette.on-surface;
+                    vertical-alignment: center;
+                }
             }
 
             if i > 0: Rectangle {
@@ -254,6 +276,7 @@ export component FieldRow inherits HorizontalLayout {
         font-size: 14px;
         color: MaterialPalette.on-surface-variant;
         vertical-alignment: center;
+        wrap: word-wrap;
     }
 
     HorizontalLayout {
@@ -288,8 +311,9 @@ export component Section inherits Rectangle {
 
 // Sidebar of the new layout: one main task, the rest below the divider.
 // page: 0 install, 1 tools, 2 history, 3 settings, 4 about, 5 home
-export component AppNav inherits Rectangle {
+export component AppNav inherits ScrollView {
     in property <int> page;
+    in property <bool> compact;
     // Tools the user pinned from the Tools page, shown under the main item.
     // Tool ids pinned from the Tools page, shown under the main item.
     in property <[int]> pinned;
@@ -298,19 +322,31 @@ export component AppNav inherits Rectangle {
     callback navigate(int);
     callback open-tool(int);
     in property <string> version: "2.10.0";
-    width: 256px;
-    background: MaterialPalette.surface-container-low;
+    width: root.compact ? 72px : 256px;
+    horizontal-scrollbar-policy: always-off;
+    vertical-scrollbar-policy: always-off;
+    content-width: self.width;
+    content-height: max(self.height, navigation.preferred-height);
 
-    VerticalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+    Rectangle {
+        width: root.content-width;
+        height: root.content-height;
+        background: MaterialPalette.surface-container-low;
+    }
+
+    navigation := VerticalLayout {
+        width: root.width;
+        height: root.content-height;
+        padding-left: root.compact ? 8px : 12px;
+        padding-right: self.padding-left;
         padding-bottom: 12px;
         // Same header as the current sidebar: logo and the name on two lines.
         Rectangle {
             height: 72px;
             // The logo's centre lines up with the nav icons below it.
             HorizontalLayout {
-                padding-left: 8px;
+                alignment: root.compact ? center : stretch;
+                padding-left: root.compact ? 0px : 8px;
                 spacing: 12px;
 
                 Image {
@@ -320,7 +356,7 @@ export component AppNav inherits Rectangle {
                     y: (parent.height - 28px) / 2;
                 }
 
-                VerticalLayout {
+                if !root.compact: VerticalLayout {
                     spacing: 0px;
                     horizontal-stretch: 1;
                     alignment: center;
@@ -345,6 +381,7 @@ export component AppNav inherits Rectangle {
         }
 
         NavItem {
+            compact: root.compact;
             label: Tr.t("Home", "Главная", "主页", "首頁");
             icon: @image-url("../icons/home.svg");
             icon-active: @image-url("../icons/home-filled.svg");
@@ -353,6 +390,7 @@ export component AppNav inherits Rectangle {
         }
 
         NavItem {
+            compact: root.compact;
             label: Tr.t("Install firmware", "Установка прошивки", "安装固件", "安裝韌體");
             icon: @image-url("../icons/flash.svg");
             icon-active: @image-url("../icons/flash-filled.svg");
@@ -361,7 +399,7 @@ export component AppNav inherits Rectangle {
         }
 
         // Closer to its own items than to the rows above.
-        if root.pinned.length > 0: VerticalLayout {
+        if root.pinned.length > 0 && !root.compact: VerticalLayout {
             padding-left: 12px;
             padding-top: 20px;
             padding-bottom: 6px;
@@ -374,6 +412,7 @@ export component AppNav inherits Rectangle {
             }
         }
         for id in root.pinned: NavItem {
+            compact: root.compact;
             label: Tools.title(id);
             icon: Tools.icon(id);
             icon-active: Tools.icon(id);
@@ -395,6 +434,7 @@ export component AppNav inherits Rectangle {
         }
 
         NavItem {
+            compact: root.compact;
             label: Tr.t("Tools", "Инструменты", "工具", "工具");
             icon: @image-url("../icons/build.svg");
             icon-active: @image-url("../icons/build-filled.svg");
@@ -403,6 +443,7 @@ export component AppNav inherits Rectangle {
         }
 
         NavItem {
+            compact: root.compact;
             label: Tr.t("History", "История", "历史", "歷史");
             icon: @image-url("../icons/history.svg");
             icon-active: @image-url("../icons/history-filled.svg");
@@ -411,6 +452,7 @@ export component AppNav inherits Rectangle {
         }
 
         NavItem {
+            compact: root.compact;
             label: Tr.t("Settings", "Настройки", "设置", "設定");
             icon: @image-url("../icons/settings.svg");
             icon-active: @image-url("../icons/settings-filled.svg");
@@ -419,6 +461,7 @@ export component AppNav inherits Rectangle {
         }
 
         NavItem {
+            compact: root.compact;
             label: Tr.t("About", "О программе", "关于", "關於");
             icon: @image-url("../icons/info.svg");
             icon-active: @image-url("../icons/info-filled.svg");
@@ -426,7 +469,7 @@ export component AppNav inherits Rectangle {
             clicked => { root.navigate(4); }
         }
 
-        HorizontalLayout {
+        if !root.compact: HorizontalLayout {
             padding-left: 12px;
             padding-top: 8px;
 

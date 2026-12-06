@@ -1,4 +1,4 @@
-import { MaterialPalette, FilledButton, CheckBox, CheckState } from "@material";
+import { MaterialPalette, FilledButton, CheckBox, CheckState, ScrollView } from "@material";
 import { Notice } from "../components/wizard.slint";
 import { Tools } from "../globals/tools.slint";
 export { Tools }
@@ -6,18 +6,25 @@ import { LogEntry } from "../structs.slint";
 import { LogView } from "../components/log-view.slint";
 import { Segmented } from "../components/wizard.slint";
 import { Tr } from "../globals/tr.slint";
+import { KeyboardAction } from "../components/keyboard-action.slint";
 
-component ToolCard inherits TouchArea {
+component ToolCard inherits Rectangle {
     in property <int> id;
     in property <bool> pinned;
+    callback clicked();
     callback toggle-pin();
-    min-height: 80px;
-    // A plain raised surface: the icon sits in a muted column, no tinted tile,
-    // so nine cards do not read as nine accents.
-    Rectangle {
+    min-height: max(80px, details.preferred-height);
+    border-radius: 12px;
+    background: open-area.has-hover || pin.has-hover ? MaterialPalette.surface-container-high : MaterialPalette.surface-container;
+    animate background { duration: 150ms; }
+
+    open-area := KeyboardAction {
+        x: 0px;
+        width: parent.width - 48px;
         border-radius: 12px;
-        background: root.has-hover ? MaterialPalette.surface-container-high : MaterialPalette.surface-container;
-        animate background { duration: 150ms; }
+        accessible-label: Tools.title(root.id);
+        accessible-description: Tools.text(root.id);
+        clicked => { root.clicked(); }
 
         Image {
             // Level with the title's line, whatever the card's height.
@@ -31,10 +38,10 @@ component ToolCard inherits TouchArea {
 
         // Icon placed by hand: a wrapping Text in a HorizontalLayout reports
         // a one-line height.
-        VerticalLayout {
+        details := VerticalLayout {
             padding: 16px;
             padding-left: 52px;
-            padding-right: 48px;
+            padding-right: 0px;
             alignment: start;
             spacing: 4px;
 
@@ -43,6 +50,7 @@ component ToolCard inherits TouchArea {
                 font-size: 15px;
                 font-weight: 500;
                 color: MaterialPalette.on-surface;
+                wrap: word-wrap;
             }
 
             Text {
@@ -52,29 +60,33 @@ component ToolCard inherits TouchArea {
                 wrap: word-wrap;
             }
         }
+    }
 
-        // Pin to the sidebar; filled when pinned. After the text so it takes
-        // the click before the card does.
-        pin := TouchArea {
-            x: parent.width - self.width - 8px;
-            y: 8px;
-            width: 36px;
-            height: 36px;
-            clicked => {
-                root.toggle-pin();
-            }
+    pin := KeyboardAction {
+        x: parent.width - self.width - 4px;
+        y: 4px;
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        accessible-label: root.pinned
+            ? Tr.t("Unpin ", "Открепить: ", "取消固定：", "取消釘選：") + Tools.title(root.id)
+            : Tr.t("Pin ", "Закрепить: ", "固定：", "釘選：") + Tools.title(root.id);
+        tooltip: self.accessible-label;
+        tooltip-offset: self.height;
+        clicked => { root.toggle-pin(); }
 
-            Rectangle {
-                border-radius: 18px;
-                background: root.pinned ? MaterialPalette.primary-container
-                    : pin.has-hover ? MaterialPalette.on-surface.with-alpha(0.08) : transparent;
+        Rectangle {
+            width: 32px;
+            height: 32px;
+            border-radius: 16px;
+            background: root.pinned ? MaterialPalette.primary-container
+                : pin.has-hover ? MaterialPalette.on-surface.with-alpha(0.08) : transparent;
 
-                Image {
-                    source: root.pinned ? @image-url("../icons/pin-filled.svg") : @image-url("../icons/pin.svg");
-                    width: 18px;
-                    height: 18px;
-                    colorize: root.pinned ? MaterialPalette.on-primary-container : MaterialPalette.on-surface-variant;
-                }
+            Image {
+                source: root.pinned ? @image-url("../icons/pin-filled.svg") : @image-url("../icons/pin.svg");
+                width: 18px;
+                height: 18px;
+                colorize: root.pinned ? MaterialPalette.on-primary-container : MaterialPalette.on-surface-variant;
             }
         }
     }
@@ -105,132 +117,28 @@ export component ToolsGrid inherits VerticalLayout {
         }
     }
 
-    GridLayout {
-        spacing: 12px;
+    tools-scroll := ScrollView {
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: grid.preferred-height;
 
-        Row {
-            ToolCard {
-                id: 1;
-                pinned: root.pinned[0];
-                clicked => {
-                    root.open(1);
-                }
-                toggle-pin => {
-                    root.toggle-pin(1);
-                }
-            }
+        grid := GridLayout {
+            x: 0px;
+            y: 0px;
+            width: tools-scroll.visible-width;
+            height: self.preferred-height;
+            spacing: 12px;
+            property <int> columns: root.width < 620px ? 1 : 2;
 
-            ToolCard {
-                id: 2;
-                pinned: root.pinned[1];
-                clicked => {
-                    root.open(2);
-                }
-                toggle-pin => {
-                    root.toggle-pin(2);
-                }
+            for i in 10: ToolCard {
+                row: Math.floor(i / grid.columns);
+                col: Math.mod(i, grid.columns);
+                id: i + 1;
+                pinned: root.pinned[i];
+                clicked => { root.open(self.id); }
+                toggle-pin => { root.toggle-pin(self.id); }
             }
         }
-
-        Row {
-            ToolCard {
-                id: 3;
-                pinned: root.pinned[2];
-                clicked => {
-                    root.open(3);
-                }
-                toggle-pin => {
-                    root.toggle-pin(3);
-                }
-            }
-
-            ToolCard {
-                id: 4;
-                pinned: root.pinned[3];
-                clicked => {
-                    root.open(4);
-                }
-                toggle-pin => {
-                    root.toggle-pin(4);
-                }
-            }
-        }
-
-        Row {
-            ToolCard {
-                id: 5;
-                pinned: root.pinned[4];
-                clicked => {
-                    root.open(5);
-                }
-                toggle-pin => {
-                    root.toggle-pin(5);
-                }
-            }
-
-            ToolCard {
-                id: 6;
-                pinned: root.pinned[5];
-                clicked => {
-                    root.open(6);
-                }
-                toggle-pin => {
-                    root.toggle-pin(6);
-                }
-            }
-        }
-
-        Row {
-            ToolCard {
-                id: 7;
-                pinned: root.pinned[6];
-                clicked => {
-                    root.open(7);
-                }
-                toggle-pin => {
-                    root.toggle-pin(7);
-                }
-            }
-
-            ToolCard {
-                id: 8;
-                pinned: root.pinned[7];
-                clicked => {
-                    root.open(8);
-                }
-                toggle-pin => {
-                    root.toggle-pin(8);
-                }
-            }
-        }
-
-        Row {
-            ToolCard {
-                id: 9;
-                pinned: root.pinned[8];
-                clicked => {
-                    root.open(9);
-                }
-                toggle-pin => {
-                    root.toggle-pin(9);
-                }
-            }
-
-            ToolCard {
-                id: 10;
-                pinned: root.pinned[9];
-                clicked => {
-                    root.open(10);
-                }
-                toggle-pin => {
-                    root.toggle-pin(10);
-                }
-            }
-        }
-    }
-
-    Rectangle {
-        vertical-stretch: 1;
     }
 }
 

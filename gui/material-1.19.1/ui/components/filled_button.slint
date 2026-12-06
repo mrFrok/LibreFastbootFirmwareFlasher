@@ -18,6 +18,7 @@ export component FilledButton {
     accessible-enabled: root.enabled;
     accessible-label: root.text == "" ? root.tooltip : root.text;
     accessible-action-default => { base.clicked(); }
+    forward-focus: base;
 
     elevation := Elevation {
         border_radius: root.height / 2;

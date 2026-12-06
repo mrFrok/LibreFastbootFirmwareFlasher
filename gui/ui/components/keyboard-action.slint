@@ -1,0 +1,23 @@
+import { MaterialPalette, StateLayerArea } from "@material";
+
+// Pointer and keyboard activation for custom controls that draw their own states.
+export component KeyboardAction inherits StateLayerArea {
+    color: MaterialPalette.on-surface;
+    transparent-background: true;
+    accessible-role: button;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled { root.clicked(); }
+    }
+
+    changed has-focus => {
+        if root.has-focus { root.ensure-visible(ScrollBehavior.instant); }
+    }
+
+    if root.has-focus: Rectangle {
+        z: 1;
+        border-radius: root.border-radius;
+        border-width: 2px;
+        border-color: MaterialPalette.primary;
+    }
+}
