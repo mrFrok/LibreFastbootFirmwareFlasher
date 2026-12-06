@@ -176,7 +176,7 @@ export component ConfirmSheet inherits FocusScope {
         : root.kind == 1 && root.arb >= 0 ? Tr.t("This firmware has no ARB", "В прошивке нет ARB", "此固件没有 ARB", "此韌體沒有 ARB")
         : root.kind == 1 ? Tr.t("This firmware's ARB is unknown", "ARB прошивки неизвестен", "此固件的 ARB 未知", "此韌體的 ARB 未知")
         : root.kind == 4 ? Tr.t("The phone has ARB ", "На смартфоне ARB ", "手机的 ARB 为 ", "手機的 ARB 為 ") + root.phone-arb
-            + Tr.t(", the firmware only ", ", а в прошивке только ", "，而固件只有 ", "，而韌體只有 ") + root.arb
+        + Tr.t(", the firmware only ", ", а в прошивке только ", "，而固件只有 ", "，而韌體只有 ") + root.arb
         : Tr.t("This firmware contains a preloader", "В прошивке есть preloader", "此固件包含 preloader", "此韌體包含 preloader");
 
     capture-key-pressed(event) => {
@@ -199,7 +199,9 @@ export component ConfirmSheet inherits FocusScope {
         reject
     }
 
-    Rectangle { background: StatusColors.scrim; }
+    Rectangle {
+        background: StatusColors.scrim;
+    }
 
     Rectangle {
         accessible-role: groupbox;
@@ -609,7 +611,7 @@ export component ConfirmSheet inherits FocusScope {
                         Text {
                             text: Tr.t("Without copying, the target slot keeps its old images and might not boot.", "Без копирования в целевом слоте останутся старые образы. Смартфон может не загрузиться.", "不复制时，目标槽位保留旧镜像，手机可能无法启动。", "不複製時，目標槽位保留舊映像，手機可能無法開機。");
                             font-size: 12px;
-                             color: StatusColors.warning-text;
+                            color: StatusColors.warning-text;
                             wrap: word-wrap;
                         }
                     }
