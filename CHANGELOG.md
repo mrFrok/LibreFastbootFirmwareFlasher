@@ -3,6 +3,26 @@
 Each release's section below becomes its GitHub release notes
 (`scripts/release-notes.py`); the release fails without one.
 
+## 3.7.3
+
+### Interface
+
+- The firmware confirmation dialog fits smaller windows. Details scroll
+  separately from the warning and action buttons. The dialog keeps keyboard
+  focus inside, supports keyboard selection of the modem route, and returns
+  focus to the install button when dismissed.
+- At narrow window widths, navigation uses a compact rail, tools use one
+  column, and the settings controls fit without clipping.
+- Navigation, tool pins, segmented controls, and colour choices support
+  keyboard activation with visible focus. The warning shown during flashing
+  is easier to read in the light theme.
+- Theme, colour, language, and scale changes no longer wait for a full-window
+  animation. The version card on the home page uses only the space it needs.
+
+### Fixes
+
+- Opening links and the log folder also works on BSD.
+
 ## 3.7.2
 
 ### Builds
