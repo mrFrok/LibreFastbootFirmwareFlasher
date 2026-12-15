@@ -3,7 +3,7 @@
 ![LibreFastbootFirmwareFlasher](logo.svg)
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-orange.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Rust](https://img.shields.io/badge/Rust-1.95%2B-orange)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/Rust-1.100%2B-orange)](https://www.rust-lang.org)
 [![Slint](https://img.shields.io/badge/UI-Slint-orange)](https://slint.dev)
 [![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20BSD-orange)](https://github.com/mrFrok/LibreFastbootFirmwareFlasher)
 [![Releases](https://img.shields.io/github/v/release/mrFrok/LibreFastbootFirmwareFlasher)](https://github.com/mrFrok/LibreFastbootFirmwareFlasher/releases)

@@ -450,7 +450,7 @@ enum NoSleep {
     /// A D-Bus inhibition, held while the connection is open.
     #[cfg(target_os = "linux")]
     Bus {
-        _conn: zbus::blocking::Connection,
+        _conn: zbus::Connection,
     },
     None,
 }
@@ -523,34 +523,39 @@ fn spawn_holding(tool: &str, args: &[String]) -> Option<std::process::Child> {
 /// Without logind: the desktop's own power management, through the
 /// session bus. The inhibition ends when the connection closes.
 #[cfg(target_os = "linux")]
-fn bus_inhibit() -> Option<(zbus::blocking::Connection, &'static str)> {
+fn bus_inhibit() -> Option<(zbus::Connection, &'static str)> {
     use std::collections::HashMap;
-    use zbus::zvariant::Value;
+    use zbus::Variant;
 
-    let conn = zbus::blocking::Connection::session().ok()?;
-    // xdg-desktop-portal: 4 = suspend, 8 = idle.
-    let options: HashMap<&str, Value> = HashMap::from([("reason", Value::from(NO_SLEEP_WHY))]);
-    if conn
-        .call_method(
-            Some("org.freedesktop.portal.Desktop"),
-            "/org/freedesktop/portal/desktop",
-            Some("org.freedesktop.portal.Inhibit"),
+    zbus::block_on(async {
+        let conn = zbus::Connection::session().await.ok()?;
+        // xdg-desktop-portal: 4 = suspend, 8 = idle.
+        let options: HashMap<&str, Variant> =
+            HashMap::from([("reason", Variant::new(NO_SLEEP_WHY))]);
+        if conn
+            .call_method(
+                Some("org.freedesktop.portal.Desktop"),
+                "/org/freedesktop/portal/desktop",
+                Some("org.freedesktop.portal.Inhibit"),
+                "Inhibit",
+                &("", 4u32 | 8u32, options),
+            )
+            .await
+            .is_ok()
+        {
+            return Some((conn, "desktop portal"));
+        }
+        conn.call_method(
+            Some("org.freedesktop.PowerManagement"),
+            "/org/freedesktop/PowerManagement/Inhibit",
+            Some("org.freedesktop.PowerManagement.Inhibit"),
             "Inhibit",
-            &("", 4u32 | 8u32, options),
+            &("LibreFastbootFirmwareFlasher", NO_SLEEP_WHY),
         )
-        .is_ok()
-    {
-        return Some((conn, "desktop portal"));
-    }
-    conn.call_method(
-        Some("org.freedesktop.PowerManagement"),
-        "/org/freedesktop/PowerManagement/Inhibit",
-        Some("org.freedesktop.PowerManagement.Inhibit"),
-        "Inhibit",
-        &("LibreFastbootFirmwareFlasher", NO_SLEEP_WHY),
-    )
-    .ok()?;
-    Some((conn, "desktop power management"))
+        .await
+        .ok()?;
+        Some((conn, "desktop power management"))
+    })
 }
 
 impl Drop for NoSleep {
@@ -2257,7 +2262,7 @@ pub fn worker(
             }
 
             Cmd::DriverTest => {
-                use std::process::Command as Cmd2;
+                use lfff_lib::flasher::FastbootdStatus;
                 let step = |tx: &mpsc::Sender<WMsg>, s: i32, msg: &str| {
                     tx.send(WMsg::TestStep {
                         step: s,
@@ -2268,27 +2273,15 @@ pub fn worker(
                 };
 
                 step(&tx, 1, "Checking ADB connection...");
-                let adb_ok = {
-                    let r = lfff_lib::utils::run_cmd(&["adb", "devices"], 5);
-                    r.code == 0
-                        && r.stdout.lines().skip(1).any(|l| {
-                            let p: Vec<&str> = l.split_whitespace().collect();
-                            p.len() >= 2 && p[1] == "device"
-                        })
-                };
-                if !adb_ok {
-                    let fb = lfff_lib::device::list_fastboot_devices();
-                    if fb.is_empty() {
-                        step(&tx, -1, "No device found via ADB or fastboot");
-                        continue;
-                    }
-                    step(&tx, 2, "Device found in fastboot mode");
-                } else {
+                if let Some(adb_ser) = lfff_lib::device::list_adb_devices().first() {
+                    serial = Some(adb_ser.clone());
                     step(&tx, 2, "ADB OK — device connected");
                     // Single adb round-trip for all three properties.
                     let r = lfff_lib::utils::run_cmd(
                         &[
                             "adb",
+                            "-s",
+                            adb_ser,
                             "shell",
                             "echo model=$(getprop ro.product.model); \
                              echo build=$(getprop ro.build.display.id); \
@@ -2307,23 +2300,57 @@ pub fn worker(
                             log(&tx, LogLevel::Success, 0, format!("{}: {}", label, val));
                         }
                     }
-                    step(&tx, 2, "Rebooting to bootloader...");
-                    let _ = Cmd2::new("adb").args(["reboot", "bootloader"]).status();
-                    // No fixed 8s sleep — the device leaves adb immediately
-                    // and the active wait below catches it as soon as the
-                    // bootloader enumerates.
+                    // Flashing goes through fastbootd first for every method
+                    // (and Android 17 stays there); the bootloader fastboot
+                    // is not needed and some phones cannot stay in it.
+                    step(&tx, 2, "Rebooting to fastbootd...");
+                    if let Err(e) =
+                        lfff_lib::device::reboot(Some(adb_ser), Via::Adb, RebootTarget::Fastbootd)
+                    {
+                        log(&tx, LogLevel::Warn, 0, format!("Reboot: {}", e.trim()));
+                    }
+                } else {
+                    let fb = lfff_lib::device::list_fastboot_devices();
+                    if fb.is_empty() {
+                        step(&tx, -1, "No device found via ADB or fastboot");
+                        continue;
+                    }
+                    step(&tx, 2, "Device found in fastboot mode");
+                    serial = fb.first().cloned();
+                    // Already in fastbootd when the phone says so; a real
+                    // bootloader is restarted straight into fastbootd.
+                    if !lfff_lib::flasher::fastbootd_status(serial.as_deref()).is_usable() {
+                        step(&tx, 2, "Rebooting to fastbootd...");
+                        if let Err(e) = lfff_lib::device::reboot(
+                            serial.as_deref(),
+                            Via::Fastboot,
+                            RebootTarget::Fastbootd,
+                        ) {
+                            log(&tx, LogLevel::Warn, 0, format!("Reboot: {}", e.trim()));
+                        }
+                    }
                 }
 
-                step(&tx, 3, "Checking fastboot...");
-                if !lfff_lib::flasher::wait_for_any_fastboot(None, 60) {
-                    step(&tx, -1, "Fastboot not detected after 60s");
+                step(&tx, 3, "Checking fastbootd...");
+                let status = lfff_lib::flasher::wait_for_fastbootd_status(serial.as_deref(), 60);
+                if !status.is_usable() {
+                    step(&tx, -1, "Fastbootd not detected after 60s");
                     continue;
                 }
                 let fb = lfff_lib::device::list_fastboot_devices();
                 if let Some(first) = fb.first() {
-                    log(&tx, LogLevel::Success, 0, format!("Fastboot OK: {}", first));
                     serial = Some(first.clone());
                 }
+                let suffix = serial
+                    .as_deref()
+                    .map(|s| format!(": {s}"))
+                    .unwrap_or_default();
+                let label = if status == FastbootdStatus::UserspaceFastboot {
+                    format!("Fastbootd OK (userspace fastboot, listed as fastboot){suffix}")
+                } else {
+                    format!("Fastbootd OK{suffix}")
+                };
+                log(&tx, LogLevel::Success, 0, label);
 
                 if let Some(ref ser) = serial
                     && let Some(info) = lfff_lib::device::get_device_info(Some(ser))
@@ -2343,18 +2370,7 @@ pub fn worker(
                     );
                 }
 
-                step(&tx, 4, "Rebooting to fastbootd...");
-                let _ = Cmd2::new("fastboot").args(["reboot", "fastboot"]).status();
-                // No fixed 6s sleep: we wait specifically for "fastbootd",
-                // and the device currently reports "fastboot" — the stale
-                // enumeration cannot false-positive.
-                if !lfff_lib::flasher::wait_for_fastbootd(serial.as_deref(), 60) {
-                    step(&tx, -1, "Fastbootd not detected after 60s");
-                    continue;
-                }
-                log(&tx, LogLevel::Success, 0, "Fastbootd OK");
-
-                step(&tx, 5, "All drivers OK!");
+                step(&tx, 4, "All drivers OK!");
                 log(
                     &tx,
                     LogLevel::Success,

@@ -640,7 +640,12 @@ pub fn extract_firmware_cancellable(
     let (has_payload, has_img, props) = match zip::ZipArchive::new(file) {
         Ok(mut archive) => {
             let names: Vec<String> = (0..archive.len())
-                .filter_map(|i| archive.by_index(i).ok().map(|e| e.name().to_string()))
+                .filter_map(|i| {
+                    archive
+                        .by_index(i)
+                        .ok()
+                        .and_then(|e| e.name().ok().map(|n| n.to_string()))
+                })
                 .collect();
             let has_payload = names.iter().any(|n| n == "payload.bin");
             let has_img = names.iter().any(|n| n.ends_with(".img"));
@@ -826,7 +831,13 @@ pub fn extract_firmware_cancellable(
                     continue;
                 }
             };
-            let name = e.name().to_string();
+            let name = match e.name() {
+                Ok(n) => n.into_owned(),
+                Err(e) => {
+                    info!("Skipping entry {} (error: {})", i, e);
+                    continue;
+                }
+            };
             if !name.ends_with(".img") {
                 continue;
             }

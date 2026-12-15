@@ -563,11 +563,15 @@ fn install_payload_dumper(on_log: &dyn Fn(String)) -> DepResult {
         let idx = (0..z.len())
             .find(|&i| {
                 z.by_index(i)
-                    .map(|e| {
-                        Path::new(e.name())
-                            .file_name()
-                            .map(|n| n == "payload_dumper")
-                            .unwrap_or(false)
+                    .ok()
+                    .and_then(|e| {
+                        e.name().ok().map(|n| {
+                            let n: &str = n.as_ref();
+                            Path::new(n)
+                                .file_name()
+                                .map(|name| name == "payload_dumper")
+                                .unwrap_or(false)
+                        })
                     })
                     .unwrap_or(false)
             })

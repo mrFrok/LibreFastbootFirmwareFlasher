@@ -38,9 +38,10 @@ pub fn run(
         };
         let mut names: Vec<String> = (0..archive.len())
             .filter_map(|i| {
-                archive.by_index(i).ok().map(|e| {
+                archive.by_index(i).ok().and_then(|e| {
+                    let name = e.name().ok()?;
                     let size_mb = e.size() as f64 / 1024.0 / 1024.0;
-                    format!("{:<55} {:>8.1} MB", e.name(), size_mb)
+                    Some(format!("{:<55} {:>8.1} MB", name, size_mb))
                 })
             })
             .collect();

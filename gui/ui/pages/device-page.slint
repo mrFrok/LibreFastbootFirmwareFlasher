@@ -151,7 +151,7 @@ export component DevicePage {
 
             TonalButton {
                 text: Tr.run-test;
-                enabled: root.test-step == 0 || root.test-step >= 5 || root.test-step < 0;
+                enabled: root.test-step == 0 || root.test-step >= 4 || root.test-step < 0;
                 clicked => { root.run-driver-test(); }
             }
         }
@@ -165,9 +165,8 @@ export component DevicePage {
             height: 24px;
             for s in [
                 { label: "ADB", n: 2 },
-                { label: "Bootloader", n: 3 },
-                { label: "Fastbootd", n: 4 },
-                { label: Tr.t("Done", "Готово", "完成", "完成"), n: 5 },
+                { label: "Fastbootd", n: 3 },
+                { label: Tr.t("Done", "Готово", "完成", "完成"), n: 4 },
             ]: HorizontalLayout {
                 spacing: 6px;
 

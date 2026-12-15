@@ -21,9 +21,9 @@ use aes::cipher::{KeyIvInit, StreamCipher};
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use rand::RngCore;
+use rand::Rng;
 use rsa::pkcs8::DecodePublicKey;
-use rsa::{Oaep, RsaPublicKey};
+use rsa::{Oaep, PublicKey};
 use serde_json::{Value, json};
 use tracing::debug;
 
@@ -115,7 +115,7 @@ pub fn full_ota_version(ota_version: &str) -> String {
 /// The server's encryption key; one per host serves any number of queries.
 #[derive(Clone, Debug)]
 pub struct Cert {
-    key: RsaPublicKey,
+    key: PublicKey,
     version: i64,
 }
 
@@ -135,8 +135,9 @@ pub fn query_with(q: &Query, cert: &Cert) -> Result<Answer> {
 pub fn query_on(host: &str, q: &Query, cert: &Cert, device: &str) -> Result<Answer> {
     let mut key = [0u8; 16];
     let mut iv = [0u8; 16];
-    rand::thread_rng().fill_bytes(&mut key);
-    rand::thread_rng().fill_bytes(&mut iv);
+    let mut rng = rand::rng();
+    rng.fill_bytes(&mut key);
+    rng.fill_bytes(&mut iv);
     let protected_key = wrap_key(&cert.key, &key)?;
 
     let body = json!({ "params": seal(&request_body(now_ms(), device).to_string(), &key, &iv) });
@@ -203,7 +204,7 @@ pub fn parse_cert(text: &str) -> Result<Cert> {
         .collect();
     let der = B64.decode(b64).context("certificate is not base64")?;
     let spki = subject_public_key_info(&der).ok_or_else(|| anyhow!("malformed certificate"))?;
-    let key = RsaPublicKey::from_public_key_der(spki).context("not an RSA key")?;
+    let key = PublicKey::from_public_key_der(spki).context("not an RSA key")?;
     Ok(Cert { key, version })
 }
 
@@ -244,9 +245,10 @@ fn element(buf: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
     Some((buf.get(..end)?, buf.get(header..end)?, buf.get(end..)?))
 }
 
-fn wrap_key(public_key: &RsaPublicKey, key: &[u8; 16]) -> Result<String> {
+fn wrap_key(public_key: &PublicKey, key: &[u8; 16]) -> Result<String> {
+    let mut rng = rand::rng();
     let wrapped = public_key
-        .encrypt(&mut rand::thread_rng(), Oaep::new::<sha1::Sha1>(), key)
+        .encrypt(&mut rng, Oaep::<sha1::Sha1>::new(), key)
         .context("could not encrypt the session key")?;
     Ok(B64.encode(wrapped))
 }
