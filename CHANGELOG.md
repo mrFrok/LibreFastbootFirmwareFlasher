@@ -3,6 +3,22 @@
 Each release's section below becomes its GitHub release notes
 (`scripts/release-notes.py`); the release fails without one.
 
+## 3.7.4
+
+### Fixes
+
+- The connection test goes from Android straight to fastbootd instead of
+  bootloader fastboot first. Phones that cannot stay in the bootloader
+  (OnePlus Ace 5 on ColorOS 17) no longer fail it after 60 seconds, and
+  fastbootd listed as plain `fastboot` with `is-userspace: yes` is accepted
+  (#22).
+
+### Builds
+
+- Rust 1.100+, zip 9, lz4_flex 0.14, rsa 0.10, rand 0.10, sha1/sha2 0.11,
+  base64 0.23, aes 0.9, ctr 0.10, zbus 6, rfd 0.18, arboard 3.7 and the
+  rest of the dependencies updated to their latest versions.
+
 ## 3.7.3
 
 ### Interface
