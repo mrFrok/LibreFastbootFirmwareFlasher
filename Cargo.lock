@@ -3065,7 +3065,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lfff-cli"
-version = "3.7.4"
+version = "3.7.5"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -3083,7 +3083,7 @@ dependencies = [
 
 [[package]]
 name = "lfff-gui"
-version = "3.7.4"
+version = "3.7.5"
 dependencies = [
  "arboard",
  "chrono",
@@ -3103,7 +3103,7 @@ dependencies = [
 
 [[package]]
 name = "lfff-lib"
-version = "3.7.4"
+version = "3.7.5"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3125,7 +3125,7 @@ dependencies = [
 
 [[package]]
 name = "lfff-ota"
-version = "3.7.4"
+version = "3.7.5"
 dependencies = [
  "aes",
  "anyhow",

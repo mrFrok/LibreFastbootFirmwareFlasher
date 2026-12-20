@@ -3,6 +3,26 @@
 Each release's section below becomes its GitHub release notes
 (`scripts/release-notes.py`); the release fails without one.
 
+## 3.7.5
+
+### Fixes
+
+- The install and OTA repair wait for fastbootd to answer fastboot
+  commands before using it. A fastbootd port that appears in
+  `fastboot devices` before it starts responding no longer makes the
+  first install fail; the phone is waited for until
+  `getvar is-userspace` answers (#23).
+- Repair updates (OTA) now names the versions it is for: phones flashed
+  by LibreFastbootFirmwareFlasher before 3.5.0, or with super rebuild
+  turned off.
+
+### Interface
+
+- Switch slot A/B says it works in fastbootd (recommended) as well as
+  bootloader fastboot, and offers Reboot to fastbootd when the phone is
+  booted in Android. The CLI error now suggests
+  `lfff reboot fastbootd`.
+
 ## 3.7.4
 
 ### Fixes
