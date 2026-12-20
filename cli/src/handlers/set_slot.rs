@@ -14,7 +14,7 @@ pub fn run(slot: Slot, serial: Option<&str>) -> i32 {
         eprintln!(
             "{} {}",
             "✗".red().bold(),
-            "No device in fastboot or fastbootd: reboot it there first (lfff reboot bootloader)."
+            "No device in fastboot or fastbootd: reboot it into fastbootd first (lfff reboot fastbootd)."
                 .red()
         );
         return 1;

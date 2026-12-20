@@ -159,9 +159,9 @@ export global Tr {
         ? "切换槽位" : lang == "zh-TW"
         ? "切換槽位" : "Switch Slot";
     out property <string> slot-switch-warn: lang == "ru"
-        ? "Переключение слота может привести к невозможности загрузки устройства. Убедитесь, что целевой слот содержит рабочую прошивку.\n\nРаботает только в режиме fastboot (bootloader)." : lang == "zh-CN"
-        ? "切换槽位可能导致设备无法启动。请确保目标槽位包含可用的固件。\n\n仅在 fastboot（bootloader）模式下有效。" : lang == "zh-TW"
-        ? "切換槽位可能導致裝置無法啟動。請確保目標槽位包含可用的韌體。\n\n僅在 fastboot（bootloader）模式下有效。" : "Switching slots may brick your device. Ensure the target slot has a working firmware.\n\nWorks only in fastboot (bootloader) mode.";
+        ? "Переключение слота может привести к невозможности загрузки устройства. Убедитесь, что целевой слот содержит рабочую прошивку.\n\nРаботает в fastbootd (рекомендуется) или в bootloader fastboot. На Android 17 сначала перезагрузите смартфон в fastbootd." : lang == "zh-CN"
+        ? "切换槽位可能导致设备无法启动。请确保目标槽位包含可用的固件。\n\n支持 fastbootd（推荐）或 bootloader fastboot。Android 17 上请先重启到 fastbootd。" : lang == "zh-TW"
+        ? "切換槽位可能導致裝置無法啟動。請確保目標槽位包含可用的韌體。\n\n支援 fastbootd（推薦）或 bootloader fastboot。Android 17 上請先重新啟動到 fastbootd。" : "Switching slots may brick your device. Ensure the target slot has a working firmware.\n\nWorks in fastbootd (recommended) or bootloader fastboot. On Android 17, reboot to fastbootd first.";
     out property <string> slot-switch-btn: lang == "ru"
         ? "Переключить на слот " : lang == "zh-CN"
         ? "切换到槽位 " : lang == "zh-TW"

@@ -541,30 +541,48 @@ fn fastboot_getvar(serial: Option<&str>, key: &str, timeout: u64) -> Option<Stri
     parse_fastboot_getvar(&format!("{}\n{}", out, err), key)
 }
 
-pub fn is_userspace_fastboot(serial: Option<&str>) -> Option<bool> {
-    let (ser, _) = target_fastboot_device(serial)?;
-    let value = fastboot_getvar(Some(&ser), "is-userspace", 10)?;
-    match value.to_lowercase().as_str() {
+fn parse_bool_flag(value: &str) -> Option<bool> {
+    match value.trim().to_lowercase().as_str() {
         "yes" | "true" | "1" => Some(true),
         "no" | "false" | "0" => Some(false),
         _ => None,
     }
 }
 
+pub fn is_userspace_fastboot(serial: Option<&str>) -> Option<bool> {
+    let (ser, _) = target_fastboot_device(serial)?;
+    let value = fastboot_getvar(Some(&ser), "is-userspace", 10)?;
+    parse_bool_flag(&value)
+}
+
+/// Classify a `fastboot devices` mode together with the `is-userspace` answer.
+/// `answer` is `None` when the device did not respond to getvar at all — a
+/// fastbootd port can appear in `fastboot devices` before it starts answering
+/// commands, so it must not count as ready yet.
+fn fastbootd_status_from(mode: &str, answer: Option<&str>) -> FastbootdStatus {
+    if mode == "fastbootd" {
+        return if answer.is_some() {
+            FastbootdStatus::Fastbootd
+        } else {
+            FastbootdStatus::UnknownFastboot
+        };
+    }
+    if mode == "fastboot" {
+        return match answer.and_then(parse_bool_flag) {
+            Some(true) => FastbootdStatus::UserspaceFastboot,
+            Some(false) => FastbootdStatus::BootloaderFastboot,
+            None => FastbootdStatus::UnknownFastboot,
+        };
+    }
+    FastbootdStatus::UnknownFastboot
+}
+
 pub fn fastbootd_status(serial: Option<&str>) -> FastbootdStatus {
     let Some((ser, mode)) = target_fastboot_device(serial) else {
         return FastbootdStatus::NotFound;
     };
-    if mode == "fastbootd" {
-        return FastbootdStatus::Fastbootd;
-    }
-    if is_userspace_fastboot(Some(&ser)) == Some(true) {
-        return FastbootdStatus::UserspaceFastboot;
-    }
-    if mode == "fastboot" {
-        return FastbootdStatus::BootloaderFastboot;
-    }
-    FastbootdStatus::UnknownFastboot
+    let answer = fastboot_getvar(Some(&ser), "is-userspace", 10);
+    fastbootd_status_from(&mode, answer.as_deref())
 }
 
 /// True when a device in the target mode is present.
@@ -3311,6 +3329,28 @@ mod tests {
             apply_image_overrides(images(&["boot", "init_boot"]), &overrides, "init_boot").is_err()
         );
         assert!(apply_image_overrides(images(&["boot"]), &overrides, "").is_err());
+    }
+
+    #[test]
+    fn fastbootd_is_ready_only_once_it_answers_getvar() {
+        use FastbootdStatus::*;
+        // A fastbootd port can be listed before getvar starts answering.
+        assert_eq!(fastbootd_status_from("fastbootd", None), UnknownFastboot);
+        assert_eq!(fastbootd_status_from("fastbootd", Some("yes")), Fastbootd);
+        // OnePlus / OPPO / Realme list fastbootd as plain fastboot.
+        assert_eq!(
+            fastbootd_status_from("fastboot", Some("yes")),
+            UserspaceFastboot
+        );
+        assert_eq!(
+            fastbootd_status_from("fastboot", Some("no")),
+            BootloaderFastboot
+        );
+        assert_eq!(fastbootd_status_from("fastboot", None), UnknownFastboot);
+        assert_eq!(
+            fastbootd_status_from("fastboot", Some("maybe")),
+            UnknownFastboot
+        );
     }
 
     #[test]

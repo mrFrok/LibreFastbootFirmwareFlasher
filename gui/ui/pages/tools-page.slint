@@ -212,10 +212,10 @@ export component RepairPage inherits VerticalLayout {
 
     Text {
         text: Tr.t(
-            "Older versions of LibreFastbootFirmwareFlasher left the inactive slot's partitions in the wrong group, so system updates stop with an error. This removes them — they are empty — and restarts the phone. Nothing on the active slot changes and no root is needed.\n\nEach update moves the phone to the other slot: run this once before each of the next two updates, and both slots are fixed for good.",
-            "Старые версии LibreFastbootFirmwareFlasher оставляли разделы неактивного слота в неправильной группе, и обновления системы падают с ошибкой. Этот инструмент удаляет их (они пустые) и перезагружает смартфон. Активный слот не меняется, root не нужен.\n\nКаждое обновление переключает смартфон на другой слот: запустите починку перед каждым из двух следующих обновлений — и оба слота будут исправлены навсегда.",
-            "旧版 LibreFastbootFirmwareFlasher 会把非活动槽位的分区留在错误的分组中，导致系统更新失败。此工具会删除这些分区（它们是空的）并重启手机。活动槽位不受影响，无需 root。\n\n每次更新都会切换槽位：在接下来的两次更新前各运行一次，两个槽位就会永久修复。",
-            "舊版 LibreFastbootFirmwareFlasher 會把非使用中槽位的分割區留在錯誤的群組中，導致系統更新失敗。此工具會刪除這些分割區（它們是空的）並重新啟動手機。使用中槽位不受影響，無需 root。\n\n每次更新都會切換槽位：在接下來的兩次更新前各執行一次，兩個槽位就會永久修復。");
+            "Versions before 3.5.0 of LibreFastbootFirmwareFlasher could leave the inactive slot's partitions in the wrong group (flashing with super rebuild turned off can still do this), so system updates stop with an error. This removes them — they are empty — and restarts the phone. Nothing on the active slot changes and no root is needed.\n\nEach update moves the phone to the other slot: run this once before each of the next two updates, and both slots are fixed for good.",
+            "Версии LibreFastbootFirmwareFlasher до 3.5.0 могли оставлять разделы неактивного слота в неправильной группе (прошивка с выключенным пересозданием super может сделать это и сейчас), и обновления системы падают с ошибкой. Этот инструмент удаляет их (они пустые) и перезагружает смартфон. Активный слот не меняется, root не нужен.\n\nКаждое обновление переключает смартфон на другой слот: запустите починку перед каждым из двух следующих обновлений — и оба слота будут исправлены навсегда.",
+            "3.5.0 之前的 LibreFastbootFirmwareFlasher 版本可能把非活动槽位的分区留在错误的分组中（关闭 super 重建后刷写仍会如此），导致系统更新失败。此工具会删除这些分区（它们是空的）并重启手机。活动槽位不受影响，无需 root。\n\n每次更新都会切换槽位：在接下来的两次更新前各运行一次，两个槽位就会永久修复。",
+            "3.5.0 之前的 LibreFastbootFirmwareFlasher 版本可能把非使用中槽位的分割區留在錯誤的群組中（關閉 super 重建後刷寫仍會如此），導致系統更新失敗。此工具會刪除這些分割區（它們是空的）並重新啟動手機。使用中槽位不受影響，無需 root。\n\n每次更新都會切換槽位：在接下來的兩次更新前各執行一次，兩個槽位就會永久修復。");
         font-size: 14px;
         color: MaterialPalette.on-surface;
         wrap: word-wrap;

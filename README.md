@@ -268,6 +268,9 @@ super rebuild deleted them, and in both slots: the stock fstab mounts
 `/product/lib64` over `/my_preload`, without it the camera cannot load its
 libraries, and the next system update switches to the other slot. Turn it
 off with `--no-rebuild-super` (GUI: Settings → Super partition).
+Phones flashed with LibreFastbootFirmwareFlasher before 3.5.0, or with super
+rebuild off, may need **Tools → Repair updates (OTA)** before each of the next
+two system updates.
 
 ### Custom ROMs (at your own risk)
 

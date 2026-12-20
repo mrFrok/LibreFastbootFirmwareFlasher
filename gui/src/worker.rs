@@ -914,6 +914,21 @@ fn wait_fastbootd_cancellable(
     }
 }
 
+/// A phone already listed in fastbootd, or wait until it answers there.
+/// Just appearing in `fastboot devices` is not enough: some phones list the
+/// port before getvar commands start responding.
+fn fastbootd_now_or_wait(
+    serial: Option<&str>,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Option<lfff_lib::flasher::FastbootdStatus> {
+    let status = lfff_lib::flasher::fastbootd_status(serial);
+    if status.is_usable() {
+        Some(status)
+    } else {
+        wait_fastbootd_cancellable(serial, 90, cancel)
+    }
+}
+
 /// After the phone restarts: wait for it in Android and install the root
 /// manager, off the worker thread (the wait can take minutes).
 fn install_manager_when_up(
@@ -1760,7 +1775,7 @@ pub fn worker(
                         &tx,
                         LogLevel::Error,
                         0,
-                        "Device is not in fastboot (bootloader) mode. Slot switching only works in fastboot mode. Please reboot to bootloader first.",
+                        "Device is not in fastboot or fastbootd mode. Slot switching works in fastbootd (recommended) or bootloader fastboot — reboot to fastbootd first.",
                     );
                     continue;
                 }
@@ -2518,7 +2533,9 @@ pub fn worker(
                             }
                         }
                     }
-                    lfff_lib::flasher::DeviceMode::Fastbootd => Some(FastbootdStatus::Fastbootd),
+                    lfff_lib::flasher::DeviceMode::Fastbootd => {
+                        fastbootd_now_or_wait(serial.as_deref(), &flash_cancel)
+                    }
                     lfff_lib::flasher::DeviceMode::Unknown => {
                         stage(&tx, 0, 3, "");
                         stop(
@@ -2749,7 +2766,9 @@ pub fn worker(
                             }
                         }
                     }
-                    DeviceMode::Fastbootd => Some(FastbootdStatus::Fastbootd),
+                    DeviceMode::Fastbootd => {
+                        fastbootd_now_or_wait(serial.as_deref(), &flash_cancel)
+                    }
                     DeviceMode::Unknown => None,
                 };
                 if !status.is_some_and(|s| s.is_usable()) {

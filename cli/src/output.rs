@@ -311,6 +311,7 @@ pub fn print_summary(session: &FlashSession) {
             );
             eprintln!("     Before each of the next two system updates, run");
             eprintln!("     \"Repair updates (OTA)\" in lfff-gui, or the second may fail.");
+            eprintln!("     This also applies to phones flashed with versions before 3.5.0.");
             eprintln!();
         }
     } else if !session.critical_failed().is_empty() {

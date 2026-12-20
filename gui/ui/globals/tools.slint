@@ -28,7 +28,7 @@ export global Tools {
             : id == 7 ? Tr.t("Only download or only unpack a firmware", "Только скачать или только распаковать прошивку", "仅下载或仅解压固件", "僅下載或僅解壓韌體")
             : id == 8 ? Tr.t("Read and save the work logs", "Посмотреть и сохранить журналы работы", "查看并保存工作日志", "檢視並儲存工作日誌")
             : id == 10 ? Tr.t("KernelSU, KernelSU Next or SukiSU Ultra", "KernelSU, KernelSU Next или SukiSU Ultra", "KernelSU、KernelSU Next 或 SukiSU Ultra", "KernelSU、KernelSU Next 或 SukiSU Ultra")
-            : Tr.t("System updates fail after flashing with older versions? This fixes it", "Обновления не ставятся после прошивки старыми версиями? Это чинит", "使用旧版本刷写后系统更新失败？此工具可修复", "使用舊版本刷寫後系統更新失敗？此工具可修復");
+            : Tr.t("System updates fail after flashing with versions before 3.5.0? This fixes it", "Обновления не ставятся после прошивки версиями до 3.5.0? Это чинит", "使用 3.5.0 之前的版本刷写后系统更新失败？此工具可修复", "使用 3.5.0 之前的版本刷寫後系統更新失敗？此工具可修復");
     }
     public pure function icon(id: int) -> image {
         return id == 1 ? @image-url("../icons/storage.svg")
