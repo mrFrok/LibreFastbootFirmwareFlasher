@@ -122,6 +122,31 @@ fn cli_flash_partition_no_args() {
 }
 
 #[test]
+fn flash_partition_finds_a_slot_suffixed_image_by_plain_name() {
+    let dir = std::env::temp_dir().join(format!("lfff-flash-part-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("boot.img"), b"not really").unwrap();
+    let path = dir.to_string_lossy().to_string();
+
+    let out = run(&[
+        "flash-partition",
+        "boot_a",
+        "--firmware-dir",
+        &path,
+        "--dry-run",
+        "--slot",
+        "a",
+    ]);
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(
+        out.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("would flash: boot_a"));
+}
+
+#[test]
 fn cli_verbose_flag() {
     let mut cmd = Command::cargo_bin("lfff").unwrap();
     // Exit code depends on installed tools (see cli_deps_check) — smoke-test only.
