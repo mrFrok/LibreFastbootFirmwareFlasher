@@ -32,16 +32,25 @@ INSTALL_GUI=true
 UNINSTALL=false
 VERSION=""
 
-for arg in "$@"; do
-    case "$arg" in
+while [ $# -gt 0 ]; do
+    case "$1" in
         --cli-only)  INSTALL_GUI=false ;;
         --gui-only)  INSTALL_CLI=false ;;
         --uninstall) UNINSTALL=true ;;
-        --version=*) VERSION="${arg#*=}" ;;
+        --version=*) VERSION="${1#*=}" ;;
+        --version)
+            shift
+            [ $# -gt 0 ] || err "--version needs a value"
+            VERSION="$1"
+            ;;
         --reinstall) : ;;
-        *) warn "Unknown flag: $arg" ;;
+        *) warn "Unknown flag: $1" ;;
     esac
+    shift
 done
+if [ -n "$VERSION" ] && [ "${VERSION#v}" = "$VERSION" ]; then
+    VERSION="v$VERSION"
+fi
 
 # Detect OS and arch
 detect_platform() {
