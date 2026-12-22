@@ -3,6 +3,26 @@
 Each release's section below becomes its GitHub release notes
 (`scripts/release-notes.py`); the release fails without one.
 
+## 3.7.6
+
+### Fixes
+
+- On Linux, installing `payload_dumper` or system packages through
+  `pkexec` now passes an absolute path from the root-owned system
+  directories (`/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`). Before, `pkexec`
+  refused the relative name and the install fell back to `~/.local/bin`;
+  the caller's `PATH` is never consulted.
+- `lfff flash-partition boot_a --firmware-dir …` finds `boot.img`: image
+  names are matched without their `_a`/`_b` suffix.
+- Official firmware search retries a failed certificate request three
+  times, so one timeout no longer drops that server for the whole search.
+- `install.sh` accepts `--version vX.Y.Z` as the usage shows, as well as
+  `--version=vX.Y.Z`.
+- Copying and moving extracted images refuse symlinks at the source and
+  destination, including dangling ones.
+- A long non-ASCII link no longer crashes the downloader while formatting
+  the error message.
+
 ## 3.7.5
 
 ### Fixes
