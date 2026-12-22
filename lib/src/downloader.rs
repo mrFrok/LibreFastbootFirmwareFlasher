@@ -115,7 +115,7 @@ fn extract_real_url(url: &str) -> String {
 /// write files. A parsed http(s) URL always begins with its scheme, so it can
 /// only ever be read as a URL.
 fn web_url(raw: &str) -> Result<url::Url, String> {
-    let shown = &raw[..raw.len().min(100)];
+    let shown: String = raw.chars().take(100).collect();
     let parsed = url::Url::parse(raw.trim()).map_err(|_| format!("Not a valid URL: {shown}"))?;
     match parsed.scheme() {
         "http" | "https" if parsed.has_host() => Ok(parsed),
@@ -156,10 +156,7 @@ fn resolve_cdn(url: &url::Url) -> Result<url::Url, String> {
             Ok(cdn)
         }
         None => {
-            info!(
-                "No redirect found, using URL directly: {}",
-                &url.as_str()[..url.as_str().len().min(100)]
-            );
+            info!("No redirect found, using URL directly: {}", url);
             Ok(url.clone())
         }
     }
@@ -807,6 +804,10 @@ mod tests {
         ] {
             assert!(web_url(bad).is_err(), "{bad:?} must be rejected");
         }
+
+        // An error message cut to 100 bytes must not split a UTF-8 character.
+        let bad = format!("ftp://example.com/{}", "ж".repeat(60));
+        assert!(web_url(&bad).is_err());
     }
 
     #[test]
