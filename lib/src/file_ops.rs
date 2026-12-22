@@ -42,39 +42,18 @@ pub fn safe_rename(from: &Path, to: &Path) -> io::Result<()> {
         ));
     }
 
-    // Canonicalize to resolve symlinks and get absolute paths
+    // Check the paths themselves: canonicalize resolves a symlink, so a check
+    // on its result can never tell that the source or destination was one.
+    reject_symlink(from, "source")?;
+    reject_symlink(to, "destination")?;
+
+    // Canonicalize to resolve symlinks in parent directories
     let canonical_from = from.canonicalize().map_err(|e| {
         io::Error::new(
             io::ErrorKind::NotFound,
             format!("source path cannot be resolved: {}", e),
         )
     })?;
-
-    // Check source is not a symlink (after canonicalization)
-    let meta = fs::symlink_metadata(&canonical_from)?;
-    if meta.file_type().is_symlink() {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "source is a symlink (security restriction)",
-        ));
-    }
-
-    // If destination exists, check it's not a symlink
-    if to.exists() {
-        let canonical_to = to.canonicalize().map_err(|e| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("destination path cannot be resolved: {}", e),
-            )
-        })?;
-        let meta = fs::symlink_metadata(&canonical_to)?;
-        if meta.file_type().is_symlink() {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "destination is a symlink (security restriction)",
-            ));
-        }
-    }
 
     // fs::rename on Linux is atomic and does not follow symlinks for the destination
     fs::rename(&canonical_from, to)
@@ -96,6 +75,9 @@ pub fn safe_copy(from: &Path, to: &Path) -> io::Result<u64> {
         ));
     }
 
+    reject_symlink(from, "source")?;
+    reject_symlink(to, "destination")?;
+
     // Canonicalize source to resolve any symlinks in parent directories
     let canonical_from = from.canonicalize().map_err(|e| {
         io::Error::new(
@@ -104,28 +86,20 @@ pub fn safe_copy(from: &Path, to: &Path) -> io::Result<u64> {
         )
     })?;
 
-    // Check source is not a symlink
-    let from_metadata = fs::symlink_metadata(&canonical_from)?;
-    if from_metadata.file_type().is_symlink() {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "source is a symlink (security restriction)",
-        ));
-    }
-
-    // If destination exists, check it's not a symlink
-    if to.exists() {
-        let to_metadata = fs::symlink_metadata(to)?;
-        if to_metadata.file_type().is_symlink() {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "destination is a symlink (security restriction)",
-            ));
-        }
-    }
-
     // Safe to proceed with copy
     fs::copy(&canonical_from, to)
+}
+
+fn reject_symlink(path: &Path, what: &str) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{what} is a symlink (security restriction)"),
+        )),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Safely move a file (rename with fallback to copy+delete).
@@ -153,5 +127,31 @@ mod tests {
         assert!(!is_safe_path(Path::new("../file.img")));
         assert!(!is_safe_path(Path::new("/tmp/../../../etc/passwd")));
         assert!(!is_safe_path(Path::new("foo/../../etc/passwd")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_refused_as_source_and_destination() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        let src_link = dir.path().join("src-link");
+        let dst_link = dir.path().join("dst-link");
+        fs::write(&target, b"data").unwrap();
+        symlink(&target, &src_link).unwrap();
+        symlink(&target, &dst_link).unwrap();
+
+        assert!(safe_rename(&src_link, &dir.path().join("out")).is_err());
+        assert!(safe_copy(&src_link, &dir.path().join("out")).is_err());
+        assert!(safe_copy(&target, &dst_link).is_err());
+        assert!(safe_rename(&target, &dst_link).is_err());
+        assert!(src_link.is_symlink());
+        assert!(dst_link.is_symlink());
+        assert_eq!(fs::read(&target).unwrap(), b"data");
+
+        let out = dir.path().join("out");
+        safe_copy(&target, &out).unwrap();
+        safe_rename(&out, &dir.path().join("moved")).unwrap();
+        assert_eq!(fs::read(dir.path().join("moved")).unwrap(), b"data");
     }
 }
