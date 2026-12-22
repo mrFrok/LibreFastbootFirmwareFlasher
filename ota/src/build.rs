@@ -59,7 +59,6 @@ impl Build {
         let mut links = Vec::new();
         collect_links(body, &mut links);
         links.retain(|l| Some(l) != changelog_url.as_ref() && !is_page(l));
-        links.dedup();
         let mut seen = Vec::new();
         links.retain(|l| {
             let fresh = !seen.contains(l);
