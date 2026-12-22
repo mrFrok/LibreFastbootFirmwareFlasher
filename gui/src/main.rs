@@ -44,7 +44,7 @@ mod confirm_action {
 enum FlashMethod {
     /// By the firmware's Android: up to 16 the modem through the bootloader,
     /// from 17 everything from fastbootd, the phone switching to the other
-    /// slot ([`lfff_lib::flasher::modem_in_fastbootd_for`]). Refused when the
+    /// slot ([`lfff_lib::flasher::snapdragon_route`]). Refused when the
     /// version is unknown: then the user picks one of the two below.
     Snapdragon,
     Mtk,

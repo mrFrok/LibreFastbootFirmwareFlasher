@@ -139,10 +139,10 @@ pub fn read_fastboot(serial: &str) -> Option<DeviceSnapshot> {
         | lfff_lib::flasher::FastbootdStatus::UserspaceFastboot => Mode::Fastbootd,
         _ => Mode::Bootloader,
     };
-    let unlocked = match info.unlocked.to_lowercase().as_str() {
-        "yes" | "true" | "1" => Some(true),
-        "no" | "false" | "0" => Some(false),
-        _ => None,
+    let unlocked = match lfff_lib::device::LockState::from_getvar(&info.unlocked) {
+        lfff_lib::device::LockState::Unlocked => Some(true),
+        lfff_lib::device::LockState::Locked => Some(false),
+        lfff_lib::device::LockState::Unknown => None,
     };
     // Named as Android named it, when the phone was ever seen booted; the
     // chip choice then follows the phone between modes.
