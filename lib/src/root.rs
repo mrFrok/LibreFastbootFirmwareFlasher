@@ -259,7 +259,8 @@ fn boot_kernel(data: &[u8]) -> Result<&[u8], String> {
     if page == 0 || page > 1 << 20 {
         return Err("the boot image header is damaged".into());
     }
-    data.get(page..page + kernel_size)
+    page.checked_add(kernel_size)
+        .and_then(|end| data.get(page..end))
         .ok_or_else(|| "the boot image is cut short".into())
 }
 
