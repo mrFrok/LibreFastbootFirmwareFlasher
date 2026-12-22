@@ -31,11 +31,13 @@ jobs:
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
             name: linux-aarch64
+          # macOS arm64 runners have been capacity-starved on GitHub since
+          # November 2026: x86_64 stays native on Intel, aarch64 CLI cross-compiles.
           - target: x86_64-apple-darwin
-            os: macos-latest
+            os: macos-15-intel
             name: macos-x86_64
           - target: aarch64-apple-darwin
-            os: macos-latest
+            os: macos-15-intel
             name: macos-aarch64
 
     runs-on: ${{ matrix.os }}
@@ -99,7 +101,7 @@ jobs:
             os: ubuntu-22.04-arm
             name: linux-aarch64
           - target: x86_64-apple-darwin
-            os: macos-latest
+            os: macos-15-intel
             name: macos-x86_64
           - target: aarch64-apple-darwin
             os: macos-latest
