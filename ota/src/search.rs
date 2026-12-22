@@ -166,6 +166,17 @@ fn key(q: &Query) -> (String, Option<String>, Region, Mode) {
     (q.ota_version.clone(), q.model.clone(), q.region, q.mode)
 }
 
+fn retry3<T>(mut f: impl FnMut() -> Result<T>) -> Result<T> {
+    let mut last = None;
+    for _ in 0..3 {
+        match f() {
+            Ok(v) => return Ok(v),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| anyhow::anyhow!("no attempt made")))
+}
+
 /// Each server's certificate once, all at the same time: a server that does
 /// not answer is left out instead of timing out every request.
 fn certificates(queries: &[Query]) -> HashMap<&'static str, Cert> {
@@ -181,14 +192,9 @@ fn certificates(queries: &[Query]) -> HashMap<&'static str, Cert> {
             .map(|&h| {
                 (
                     h,
-                    // Three times: a server with an address that hangs fails
-                    // one of them and is left out while another answers.
-                    scope.spawn(move || {
-                        let c = protocol::fetch_cert(h)?;
-                        protocol::fetch_cert(h)?;
-                        protocol::fetch_cert(h)?;
-                        Ok::<_, anyhow::Error>(c)
-                    }),
+                    // Three attempts: a server with an address that hangs
+                    // fails one of them and another may answer.
+                    scope.spawn(move || retry3(|| protocol::fetch_cert(h))),
                 )
             })
             .collect();
@@ -456,5 +462,30 @@ mod tests {
             (Region::EU, build("v1", Some("bb"), 100, "https://b"), false),
         ]);
         assert_eq!(found.len(), 2);
+    }
+
+    #[test]
+    fn a_failed_certificate_fetch_is_retried() {
+        let mut tries = 0;
+        let v = retry3(|| {
+            tries += 1;
+            if tries < 3 {
+                Err(anyhow::anyhow!("not yet"))
+            } else {
+                Ok(7)
+            }
+        })
+        .unwrap();
+        assert_eq!((v, tries), (7, 3));
+
+        let mut calls = 0;
+        assert!(
+            retry3(|| -> Result<()> {
+                calls += 1;
+                Err(anyhow::anyhow!("down"))
+            })
+            .is_err()
+        );
+        assert_eq!(calls, 3);
     }
 }
