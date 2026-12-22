@@ -45,7 +45,7 @@ impl DownloadResult {
 // ─── Progress ────────────────────────────────────────────────────────────────
 
 /// All information the GUI needs to render a download screen.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct DownloadProgress {
     // --- aria2c progress ---
     /// 0.0 – 100.0
@@ -67,21 +67,6 @@ pub struct DownloadProgress {
 
     // --- raw line for log area ---
     pub raw_line: String,
-}
-
-impl Default for DownloadProgress {
-    fn default() -> Self {
-        Self {
-            percent: 0.0,
-            speed: String::new(),
-            eta: String::new(),
-            downloaded: String::new(),
-            total_size: String::new(),
-            link_expires_in: String::new(),
-            link_expires_ts: 0,
-            raw_line: String::new(),
-        }
-    }
 }
 
 // ─── URL helpers ─────────────────────────────────────────────────────────────
@@ -208,22 +193,24 @@ fn now_secs() -> u64 {
 
 /// Parse a link's expiry. Returns `(expires_ts, human_string)`.
 fn parse_link_expiry(cdn_url: &str) -> (u64, String) {
-    let Some(ts) = link_expiry(cdn_url) else {
-        return (0, String::new());
-    };
+    match link_expiry(cdn_url) {
+        Some(ts) => (ts, expiry_label(ts)),
+        None => (0, String::new()),
+    }
+}
+
+fn expiry_label(ts: u64) -> String {
     let now = now_secs();
-    if ts > now {
-        let diff = ts - now;
-        let h = diff / 3600;
-        let m = (diff % 3600) / 60;
-        let label = if h > 0 {
-            format!("{}h {}m", h, m)
-        } else {
-            format!("{}m", m)
-        };
-        (ts, label)
+    if ts <= now {
+        return "EXPIRED".into();
+    }
+    let diff = ts - now;
+    let h = diff / 3600;
+    let m = (diff % 3600) / 60;
+    if h > 0 {
+        format!("{}h {}m", h, m)
     } else {
-        (ts, "EXPIRED".into())
+        format!("{}m", m)
     }
 }
 
@@ -277,10 +264,10 @@ fn parse_aria2c_progress(line: &str, expires_ts: u64) -> Option<DownloadProgress
     let (downloaded, total_size) = parse_sizes(line);
 
     // Recompute live expiry label every tick
-    let (_, link_expires_in) = if expires_ts > 0 {
-        parse_link_expiry(&format!("https://x.invalid/?e={}", expires_ts))
+    let link_expires_in = if expires_ts > 0 {
+        expiry_label(expires_ts)
     } else {
-        (0, String::new())
+        String::new()
     };
 
     let percent = percent?;
@@ -688,9 +675,6 @@ fn build_aria2c_cmd(
     cmd
 }
 
-/// `name`, or `name.1.ext`, `name.2.ext`… when a finished file has it. A
-/// file with its `.aria2` beside it is one of ours left unfinished: that one
-/// is continued.
 /// Delete an unfinished download (`name` and its `name.aria2`). Only one
 /// aria2c left unfinished: a finished file has no control file. True when
 /// something was deleted.
@@ -710,6 +694,9 @@ fn download_dir(output_dir: Option<&Path>) -> PathBuf {
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
 }
 
+/// `name`, or `name.1.ext`, `name.2.ext`… when a finished file has it. A
+/// file with its `.aria2` beside it is one of ours left unfinished: that one
+/// is continued.
 fn free_name(output_dir: Option<&Path>, name: &str) -> String {
     let dir = download_dir(output_dir);
     let taken = |n: &str| dir.join(n).exists() && !dir.join(format!("{n}.aria2")).exists();

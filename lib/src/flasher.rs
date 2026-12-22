@@ -542,10 +542,11 @@ fn fastboot_getvar(serial: Option<&str>, key: &str, timeout: u64) -> Option<Stri
 }
 
 fn parse_bool_flag(value: &str) -> Option<bool> {
-    match value.trim().to_lowercase().as_str() {
-        "yes" | "true" | "1" => Some(true),
-        "no" | "false" | "0" => Some(false),
-        _ => None,
+    use crate::device::LockState;
+    match LockState::from_getvar(value) {
+        LockState::Unlocked => Some(true),
+        LockState::Locked => Some(false),
+        LockState::Unknown => None,
     }
 }
 
@@ -842,15 +843,6 @@ fn flash_partition_inner(
 // Super partition preparation
 // ---------------------------------------------------------------------------
 
-// TODO: build super's layout instead of patching it. The payload carries the
-// exact layout (`payload_dumper --metadata`: groups, their sizes and partition
-// names). Write LP metadata from it in Rust — an empty super with the right
-// groups and `readonly` partitions — install it with `fastboot wipe-super`, then
-// flash the images. That is the full fix: the in-place resize below keeps a
-// correct layout correct, but cannot repair a device whose partitions an older
-// LFFF already moved into `default`. Firmware folders without a payload keep
-// the in-place path.
-
 /// What [`repair_ota_slots`] would delete, read from `fastboot getvar all`
 /// output: every logical partition of the inactive slot. Refuses anything
 /// but a Virtual A/B device with no update in progress.
@@ -1140,8 +1132,24 @@ fn prepare_stand_in_slot(
 // Image collection
 // ---------------------------------------------------------------------------
 
+/// Key of an image: its lowercased stem without an `_a`/`_b` suffix, so
+/// `abl_a.img` becomes `abl` (prevents the abl_a_a bug).
+fn image_key(img: &Path) -> String {
+    let mut stem = img
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase();
+    for suffix in ["_a", "_b"] {
+        if stem.ends_with(suffix) {
+            stem.truncate(stem.len() - suffix.len());
+            break;
+        }
+    }
+    stem
+}
+
 /// Scan firmware_dir for .img files.
-/// Strips _a/_b suffix so abl_a.img -> key "abl" (prevents abl_a_a bug).
 /// On duplicates the shallower path wins, then the lexically smaller one —
 /// a fixed rule rather than directory order, because the ARB check reads
 /// xbl_config through this same function and must see the image that is
@@ -1167,18 +1175,7 @@ pub fn collect_images(firmware_dir: &Path) -> HashMap<String, PathBuf> {
     entries.sort_by(|a, b| (a.components().count(), a).cmp(&(b.components().count(), b)));
 
     for img in entries {
-        let mut stem = img
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_lowercase();
-        for suffix in &["_a", "_b"] {
-            if stem.ends_with(suffix) {
-                stem = stem[..stem.len() - suffix.len()].to_string();
-                break;
-            }
-        }
-        images.entry(stem).or_insert(img);
+        images.entry(image_key(&img)).or_insert(img);
     }
 
     images
@@ -1225,18 +1222,7 @@ pub fn collect_images_from_source(dir: &Path) -> HashMap<String, PathBuf> {
     entries.sort();
 
     for img in entries {
-        let mut stem = img
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_lowercase();
-        for suffix in &["_a", "_b"] {
-            if stem.ends_with(suffix) {
-                stem = stem[..stem.len() - suffix.len()].to_string();
-                break;
-            }
-        }
-        images.entry(stem).or_insert(img);
+        images.entry(image_key(&img)).or_insert(img);
     }
 
     images
@@ -1438,7 +1424,8 @@ pub struct FlashOptions {
     pub dry_run: bool,
     pub skip_xbl_abl: bool,
     pub skip_preloader: bool,
-    /// `Some(true/false)` to force the platform, `None` to auto-detect.
+    /// `Some(true/false)` to force the platform, `None` uses the legacy
+    /// firmware heuristic.
     pub as_mediatek: Option<bool>,
     /// Comma-separated partition names the user explicitly wants to skip.
     pub skip_partitions: String,
@@ -1576,6 +1563,16 @@ fn stub_slots(getvar_all: &str, super_names: &[String]) -> Vec<String> {
         })
         .map(str::to_string)
         .collect()
+}
+
+fn log_stub_fill(fill: &[String], target: &str, on_log: &dyn Fn(String)) {
+    if !fill.is_empty() {
+        on_log(format!(
+            "Not in the firmware, written into slot {} as empty factory images: {}",
+            target.to_uppercase(),
+            fill.join(", ")
+        ));
+    }
 }
 
 /// Whether and how to rebuild super before flashing `super_names` into
@@ -1734,16 +1731,11 @@ pub fn custom_rom_rebuild_plan(
     })
 }
 
-/// Outcome of flashing a batch of partitions.
-enum BatchOutcome {
-    Done,
-    Cancelled,
-    Aborted,
-}
-
 /// Flash a list of partitions to one slot, with cancel support and a retry
 /// loop: a failed partition re-asks `on_failure` until it succeeds or the
 /// user chooses Skip/Abort. Critical partitions are never silently skipped.
+/// Returns false when the session must stop (cancelled or aborted), with
+/// `session.aborted` and `end_reason` already set.
 #[allow(clippy::too_many_arguments)]
 fn flash_batch_with_log(
     items: &[(&str, &PathBuf)],
@@ -1756,11 +1748,18 @@ fn flash_batch_with_log(
     on_log: &dyn Fn(String),
     on_progress: &dyn Fn(FlashProgress),
     on_failure: &dyn Fn(&str, &str, &str) -> FailureAction,
-) -> BatchOutcome {
+    switched: Option<&str>,
+) -> bool {
+    let stop = |session: &mut FlashSession, reason: &str| {
+        warn_switched_slot(switched, on_log);
+        session.aborted = true;
+        session.end_reason = Some(reason.to_string());
+        false
+    };
     for (partition, image_path) in items {
         if cancel.load(std::sync::atomic::Ordering::Relaxed) {
             on_log("Flash cancelled by user".into());
-            return BatchOutcome::Cancelled;
+            return stop(session, "Cancelled");
         }
         on_progress(FlashProgress {
             partition: partition.to_string(),
@@ -1780,7 +1779,7 @@ fn flash_batch_with_log(
 
             if cancelled {
                 on_log("Flash cancelled by user".into());
-                return BatchOutcome::Cancelled;
+                return stop(session, "Cancelled");
             }
             if success {
                 break;
@@ -1798,12 +1797,12 @@ fn flash_batch_with_log(
                         "Flash aborted due to {}_{} failure",
                         partition, slot
                     ));
-                    return BatchOutcome::Aborted;
+                    return stop(session, "UserAborted");
                 }
             }
         }
     }
-    BatchOutcome::Done
+    true
 }
 
 /// Partitions that hold data unique to one device — calibration, IMEI and
@@ -1892,12 +1891,9 @@ pub fn run_flash_session_with_log(
     on_failure: &dyn Fn(&str, &str, &str) -> FailureAction,
 ) -> FlashSession {
     // skip_xbl_abl and skip_preloader are applied by select_images.
-    let FlashOptions {
-        dry_run,
-        as_mediatek,
-        skip_partitions,
-        ..
-    } = options.clone();
+    let dry_run = options.dry_run;
+    let as_mediatek = options.as_mediatek;
+    let skip_partitions = options.skip_partitions.as_str();
     let firmware_dir = source.path();
     let mut session = FlashSession::new(source, serial, dry_run);
 
@@ -1906,7 +1902,7 @@ pub fn run_flash_session_with_log(
     } else {
         collect_images(firmware_dir)
     };
-    let images = match apply_image_overrides(images, &options.image_overrides, &skip_partitions) {
+    let images = match apply_image_overrides(images, &options.image_overrides, skip_partitions) {
         Ok(i) => i,
         Err(e) => {
             on_log(format!("Refusing to flash: {e}"));
@@ -1939,7 +1935,7 @@ pub fn run_flash_session_with_log(
     if !skip_partitions.trim().is_empty() {
         on_log(format!(
             "User-specified partitions to skip: {}",
-            skip_list(&skip_partitions).join(", ")
+            skip_list(skip_partitions).join(", ")
         ));
     }
 
@@ -2227,25 +2223,13 @@ pub fn run_flash_session_with_log(
                             target.to_uppercase()
                         ));
                         let fill = stub_slots(&getvar_all, &super_names);
-                        if !fill.is_empty() {
-                            on_log(format!(
-                                "Not in the firmware, written into slot {} as empty factory images: {}",
-                                target.to_uppercase(),
-                                fill.join(", ")
-                            ));
-                        }
+                        log_stub_fill(&fill, target, on_log);
                         (None, fill)
                     }
                     Err(e) => {
                         on_log(format!("Super is not rebuilt: {e}"));
                         let fill = stub_slots(&getvar_all, &super_names);
-                        if !fill.is_empty() {
-                            on_log(format!(
-                                "Not in the firmware, written into slot {} as empty factory images: {}",
-                                target.to_uppercase(),
-                                fill.join(", ")
-                            ));
-                        }
+                        log_stub_fill(&fill, target, on_log);
                         (None, fill)
                     }
                 }
@@ -2264,18 +2248,12 @@ pub fn run_flash_session_with_log(
                 let (_, out, err) = fastboot_cmd_serial(serial, &["getvar", "all"], 30);
                 stub_slots(&format!("{out}\n{err}"), &super_names)
             };
-            if !fill.is_empty() {
-                let target = if modem_fastbootd {
-                    other_slot(&active_slot)
-                } else {
-                    active_slot.as_str()
-                };
-                on_log(format!(
-                    "Not in the firmware, written into slot {} as empty factory images: {}",
-                    target.to_uppercase(),
-                    fill.join(", ")
-                ));
-            }
+            let target = if modem_fastbootd {
+                other_slot(&active_slot)
+            } else {
+                active_slot.as_str()
+            };
+            log_stub_fill(&fill, target, on_log);
             (None, fill)
         };
         // The stand-ins, as files fastboot can flash; kept until the end.
@@ -2363,7 +2341,7 @@ pub fn run_flash_session_with_log(
         sorted_non_super.sort_by_key(|(k, _)| *k);
 
         for slot in SLOTS {
-            match flash_batch_with_log(
+            if !flash_batch_with_log(
                 &sorted_non_super,
                 slot,
                 serial,
@@ -2374,20 +2352,9 @@ pub fn run_flash_session_with_log(
                 on_log,
                 on_progress,
                 on_failure,
+                switched.as_deref(),
             ) {
-                BatchOutcome::Done => {}
-                BatchOutcome::Cancelled => {
-                    warn_switched_slot(switched.as_deref(), on_log);
-                    session.aborted = true;
-                    session.end_reason = Some("Cancelled".into());
-                    return session;
-                }
-                BatchOutcome::Aborted => {
-                    warn_switched_slot(switched.as_deref(), on_log);
-                    session.aborted = true;
-                    session.end_reason = Some("UserAborted".into());
-                    return session;
-                }
+                return session;
             }
         }
 
@@ -2398,7 +2365,7 @@ pub fn run_flash_session_with_log(
                 system_slot.to_uppercase(),
                 kept.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(", ")
             ));
-            match flash_batch_with_log(
+            if !flash_batch_with_log(
                 &kept,
                 &system_slot,
                 serial,
@@ -2409,26 +2376,15 @@ pub fn run_flash_session_with_log(
                 on_log,
                 on_progress,
                 on_failure,
+                switched.as_deref(),
             ) {
-                BatchOutcome::Done => {}
-                BatchOutcome::Cancelled => {
-                    warn_switched_slot(switched.as_deref(), on_log);
-                    session.aborted = true;
-                    session.end_reason = Some("Cancelled".into());
-                    return session;
-                }
-                BatchOutcome::Aborted => {
-                    warn_switched_slot(switched.as_deref(), on_log);
-                    session.aborted = true;
-                    session.end_reason = Some("UserAborted".into());
-                    return session;
-                }
+                return session;
             }
         }
 
         // Modem in fastbootd → the newly active slot only
-        if !modem_imgs.is_empty() {
-            match flash_batch_with_log(
+        if !modem_imgs.is_empty()
+            && !flash_batch_with_log(
                 &modem_imgs,
                 &system_slot,
                 serial,
@@ -2439,21 +2395,10 @@ pub fn run_flash_session_with_log(
                 on_log,
                 on_progress,
                 on_failure,
-            ) {
-                BatchOutcome::Done => {}
-                BatchOutcome::Cancelled => {
-                    warn_switched_slot(switched.as_deref(), on_log);
-                    session.aborted = true;
-                    session.end_reason = Some("Cancelled".into());
-                    return session;
-                }
-                BatchOutcome::Aborted => {
-                    warn_switched_slot(switched.as_deref(), on_log);
-                    session.aborted = true;
-                    session.end_reason = Some("UserAborted".into());
-                    return session;
-                }
-            }
+                switched.as_deref(),
+            )
+        {
+            return session;
         }
 
         // Super → one slot: the active one, or the one just switched to
@@ -2482,7 +2427,7 @@ pub fn run_flash_session_with_log(
             let stubs: Vec<(&str, &PathBuf)> =
                 stub_files.iter().map(|(n, p)| (n.as_str(), p)).collect();
             if !stubs.is_empty() {
-                match flash_batch_with_log(
+                if !flash_batch_with_log(
                     &stubs,
                     &system_slot,
                     serial,
@@ -2493,20 +2438,9 @@ pub fn run_flash_session_with_log(
                     on_log,
                     on_progress,
                     on_failure,
+                    switched.as_deref(),
                 ) {
-                    BatchOutcome::Done => {}
-                    BatchOutcome::Cancelled => {
-                        warn_switched_slot(switched.as_deref(), on_log);
-                        session.aborted = true;
-                        session.end_reason = Some("Cancelled".into());
-                        return session;
-                    }
-                    BatchOutcome::Aborted => {
-                        warn_switched_slot(switched.as_deref(), on_log);
-                        session.aborted = true;
-                        session.end_reason = Some("UserAborted".into());
-                        return session;
-                    }
+                    return session;
                 }
 
                 // And into the slot the next system update switches to. Its
@@ -2525,7 +2459,7 @@ pub fn run_flash_session_with_log(
                         "Writing the empty factory images into slot {} too ...",
                         next.to_uppercase()
                     ));
-                    match flash_batch_with_log(
+                    if !flash_batch_with_log(
                         &next_stubs,
                         next,
                         serial,
@@ -2536,20 +2470,9 @@ pub fn run_flash_session_with_log(
                         on_log,
                         on_progress,
                         on_failure,
+                        switched.as_deref(),
                     ) {
-                        BatchOutcome::Done => {}
-                        BatchOutcome::Cancelled => {
-                            warn_switched_slot(switched.as_deref(), on_log);
-                            session.aborted = true;
-                            session.end_reason = Some("Cancelled".into());
-                            return session;
-                        }
-                        BatchOutcome::Aborted => {
-                            warn_switched_slot(switched.as_deref(), on_log);
-                            session.aborted = true;
-                            session.end_reason = Some("UserAborted".into());
-                            return session;
-                        }
+                        return session;
                     }
                 }
             }
@@ -2557,7 +2480,7 @@ pub fn run_flash_session_with_log(
             let mut sorted_super: Vec<(&str, &PathBuf)> = super_imgs.into_iter().collect();
             sorted_super.sort_by_key(|(k, _)| *k);
 
-            match flash_batch_with_log(
+            if !flash_batch_with_log(
                 &sorted_super,
                 &system_slot,
                 serial,
@@ -2568,20 +2491,9 @@ pub fn run_flash_session_with_log(
                 on_log,
                 on_progress,
                 on_failure,
+                switched.as_deref(),
             ) {
-                BatchOutcome::Done => {}
-                BatchOutcome::Cancelled => {
-                    warn_switched_slot(switched.as_deref(), on_log);
-                    session.aborted = true;
-                    session.end_reason = Some("Cancelled".into());
-                    return session;
-                }
-                BatchOutcome::Aborted => {
-                    warn_switched_slot(switched.as_deref(), on_log);
-                    session.aborted = true;
-                    session.end_reason = Some("UserAborted".into());
-                    return session;
-                }
+                return session;
             }
         }
 
@@ -2632,7 +2544,7 @@ pub fn run_flash_session_with_log(
         let mut sorted_bl: Vec<(&str, &PathBuf)> = bootloader_images.into_iter().collect();
         sorted_bl.sort_by_key(|(k, _)| *k);
         for slot in SLOTS {
-            match flash_batch_with_log(
+            if !flash_batch_with_log(
                 &sorted_bl,
                 slot,
                 serial,
@@ -2643,18 +2555,9 @@ pub fn run_flash_session_with_log(
                 on_log,
                 on_progress,
                 on_failure,
+                None,
             ) {
-                BatchOutcome::Done => {}
-                BatchOutcome::Cancelled => {
-                    session.aborted = true;
-                    session.end_reason = Some("Cancelled".into());
-                    return session;
-                }
-                BatchOutcome::Aborted => {
-                    session.aborted = true;
-                    session.end_reason = Some("UserAborted".into());
-                    return session;
-                }
+                return session;
             }
         }
 
