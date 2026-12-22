@@ -224,6 +224,25 @@ fn sudo_cmd() -> String {
     std::env::var("LFFF_SUDO_CMD").unwrap_or_else(|_| "sudo".to_string())
 }
 
+/// `pkexec` requires the program it runs as an absolute path; sudo does not care.
+/// Only look in root-owned system directories: `which()` would follow the
+/// caller's PATH, letting a user-writable directory put a program of its own
+/// name in front of pkexec.
+fn sudo_program(sudo: &str, program: &str) -> String {
+    if Path::new(sudo).file_name().is_none_or(|n| n != "pkexec") {
+        return program.to_string();
+    }
+    for dir in ["/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
+        let path = Path::new(dir).join(program);
+        if path.is_file() {
+            return path.to_string_lossy().into_owned();
+        }
+    }
+    // Not found in a trusted directory: keep it relative so pkexec refuses it
+    // instead of resolving it through PATH.
+    program.to_string()
+}
+
 /// Run a command with stdout/stderr streamed line-by-line to `on_log`, so
 /// package-manager output is visible live in both the CLI and the GUI log.
 /// sudo/pkexec password prompts still work — they use /dev/tty or a
@@ -618,14 +637,15 @@ fn install_payload_dumper(on_log: &dyn Fn(String)) -> DepResult {
     let dest = std::path::Path::new("/usr/local/bin/payload_dumper");
     let sc = sudo_cmd();
     let install_ok = Command::new(&sc)
-        .args(["cp"])
+        .arg(sudo_program(&sc, "cp"))
         .arg(&binary)
         .arg(dest)
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
         && Command::new(&sc)
-            .args(["chmod", "755"])
+            .arg(sudo_program(&sc, "chmod"))
+            .arg("755")
             .arg(dest)
             .status()
             .map(|s| s.success())
@@ -699,35 +719,43 @@ fn install_via_pkg_manager(tools: &[&str], pm: &str, on_log: &dyn Fn(String)) ->
         }
     }
 
-    let mut cmd = install_cmd(pm);
+    let mut cmd: Vec<String> = install_cmd(pm).into_iter().map(str::to_string).collect();
 
     // nix profile requires full attribute path: nixpkgs#package-name
-    let final_packages: Vec<String>;
-    let pkg_refs: Vec<&str> = if pm == "nix-profile" {
-        final_packages = packages.iter().map(|p| format!("nixpkgs#{}", p)).collect();
-        final_packages.iter().map(|s| s.as_str()).collect()
+    if pm == "nix-profile" {
+        cmd.extend(packages.iter().map(|p| format!("nixpkgs#{p}")));
     } else {
-        packages
-    };
-
-    cmd.extend(pkg_refs.iter());
-
-    let sc = sudo_cmd();
-    if needs_sudo(pm) {
-        let mut new_cmd: Vec<&str> = vec![&sc];
-        new_cmd.extend(cmd.iter());
-        cmd = new_cmd;
+        cmd.extend(packages.iter().map(|p| p.to_string()));
     }
 
-    on_log(format!("  Running: {}", cmd.join(" ")));
-
     // Resolve brew to full path if not in PATH (macOS .app launch)
-    let cmd0 = if pm == "brew" {
-        find_brew().unwrap_or_else(|| cmd[0].to_string())
+    let program = if pm == "brew" {
+        find_brew().unwrap_or_else(|| cmd[0].clone())
     } else {
-        cmd[0].to_string()
+        cmd[0].clone()
     };
-    let mut command = Command::new(&cmd0);
+
+    let sc = sudo_cmd();
+    let needs_sudo = needs_sudo(pm);
+    let program = if needs_sudo {
+        sudo_program(&sc, &program)
+    } else {
+        program
+    };
+    let shown = if needs_sudo {
+        format!("{} {} {}", sc, program, cmd[1..].join(" "))
+    } else {
+        format!("{} {}", program, cmd[1..].join(" "))
+    };
+    on_log(format!("  Running: {}", shown));
+
+    let mut command = if needs_sudo {
+        let mut c = Command::new(&sc);
+        c.arg(&program);
+        c
+    } else {
+        Command::new(&program)
+    };
     command.args(&cmd[1..]);
     let ok = run_streaming(command, on_log);
 
@@ -1021,6 +1049,25 @@ mod tests {
                 flake.contains(&line),
                 "flake.nix has a different hash for {os}-{arch}; expected `{line}`"
             );
+        }
+    }
+
+    #[test]
+    fn pkexec_gets_an_absolute_program_from_a_trusted_dir() {
+        assert_eq!(sudo_program("sudo", "cp"), "cp");
+        assert_eq!(
+            sudo_program("pkexec", "__missing_program__"),
+            "__missing_program__"
+        );
+        let cp = sudo_program("pkexec", "cp");
+        assert_eq!(sudo_program("/usr/bin/pkexec", "cp"), cp);
+        if cp.starts_with('/') {
+            assert!(
+                ["/usr/bin/cp", "/bin/cp", "/usr/sbin/cp", "/sbin/cp"].contains(&cp.as_str()),
+                "{cp}"
+            );
+        } else {
+            assert_eq!(cp, "cp");
         }
     }
 
