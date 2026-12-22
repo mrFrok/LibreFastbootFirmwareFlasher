@@ -880,6 +880,66 @@ fn snapdragon_route(
     Ok(fastbootd)
 }
 
+/// Check or install every dependency, logging the report and its summary.
+fn deps_report(tx: &mpsc::Sender<WMsg>, dry_run: bool) {
+    log(
+        tx,
+        LogLevel::Info,
+        0,
+        if dry_run {
+            "Checking dependencies..."
+        } else {
+            "Installing dependencies..."
+        },
+    );
+    let tx_log = tx.clone();
+    let r = lfff_lib::deps::install_dependencies(None, dry_run, &move |line| {
+        let msg = line.trim().to_string();
+        if !msg.is_empty() {
+            tx_log
+                .send(WMsg::Log {
+                    level: LogLevel::Info,
+                    message: msg,
+                    tab: 0,
+                })
+                .ok();
+        }
+    });
+    for d in &r.results {
+        if dry_run {
+            if d.already_installed {
+                log(tx, LogLevel::Success, 0, format!("{}: OK", d.tool));
+            } else if d.skipped {
+                log(tx, LogLevel::Warn, 0, format!("{}: skipped", d.tool));
+            } else if !d.error.is_empty() {
+                log(tx, LogLevel::Error, 0, format!("{}: {}", d.tool, d.error));
+            }
+        } else if d.installed {
+            log(tx, LogLevel::Success, 0, format!("{}: installed", d.tool));
+        } else if d.already_installed {
+            log(tx, LogLevel::Success, 0, format!("{}: already OK", d.tool));
+        } else if !d.error.is_empty() {
+            log(tx, LogLevel::Error, 0, format!("{}: {}", d.tool, d.error));
+        }
+    }
+    tx.send(WMsg::DepsResult {
+        missing: r
+            .results
+            .iter()
+            .filter(|d| !d.already_installed && !d.installed)
+            .map(|d| d.tool.clone())
+            .collect(),
+        ok: r.all_ok(),
+        message: match (dry_run, r.all_ok()) {
+            (true, true) => "All dependencies OK".into(),
+            (true, false) => "Some missing".into(),
+            (false, true) => "All OK".into(),
+            (false, false) => "Some failed".into(),
+        },
+    })
+    .ok();
+}
+
 fn stage(tx: &mpsc::Sender<WMsg>, stage: u8, state: u8, detail: impl Into<String>) {
     tx.send(WMsg::Stage {
         stage,
@@ -2025,87 +2085,8 @@ pub fn worker(
                 tx.send(WMsg::Flashing(false)).ok();
             }
 
-            Cmd::CheckDeps => {
-                log(&tx, LogLevel::Info, 0, "Checking dependencies...");
-                let tx_log = tx.clone();
-                let r = lfff_lib::deps::install_dependencies(None, true, &move |line| {
-                    let msg = line.trim().to_string();
-                    if !msg.is_empty() {
-                        tx_log
-                            .send(WMsg::Log {
-                                level: LogLevel::Info,
-                                message: msg,
-                                tab: 0,
-                            })
-                            .ok();
-                    }
-                });
-                for d in &r.results {
-                    if d.already_installed {
-                        log(&tx, LogLevel::Success, 0, format!("{}: OK", d.tool));
-                    } else if d.skipped {
-                        log(&tx, LogLevel::Warn, 0, format!("{}: skipped", d.tool));
-                    } else if !d.error.is_empty() {
-                        log(&tx, LogLevel::Error, 0, format!("{}: {}", d.tool, d.error));
-                    }
-                }
-                tx.send(WMsg::DepsResult {
-                    missing: r
-                        .results
-                        .iter()
-                        .filter(|d| !d.already_installed && !d.installed)
-                        .map(|d| d.tool.clone())
-                        .collect(),
-                    ok: r.all_ok(),
-                    message: if r.all_ok() {
-                        "All dependencies OK".into()
-                    } else {
-                        "Some missing".into()
-                    },
-                })
-                .ok();
-            }
-
-            Cmd::InstallDeps => {
-                log(&tx, LogLevel::Info, 0, "Installing dependencies...");
-                let tx_log = tx.clone();
-                let r = lfff_lib::deps::install_dependencies(None, false, &move |line| {
-                    let msg = line.trim().to_string();
-                    if !msg.is_empty() {
-                        tx_log
-                            .send(WMsg::Log {
-                                level: LogLevel::Info,
-                                message: msg,
-                                tab: 0,
-                            })
-                            .ok();
-                    }
-                });
-                for d in &r.results {
-                    if d.installed {
-                        log(&tx, LogLevel::Success, 0, format!("{}: installed", d.tool));
-                    } else if d.already_installed {
-                        log(&tx, LogLevel::Success, 0, format!("{}: already OK", d.tool));
-                    } else if !d.error.is_empty() {
-                        log(&tx, LogLevel::Error, 0, format!("{}: {}", d.tool, d.error));
-                    }
-                }
-                tx.send(WMsg::DepsResult {
-                    missing: r
-                        .results
-                        .iter()
-                        .filter(|d| !d.already_installed && !d.installed)
-                        .map(|d| d.tool.clone())
-                        .collect(),
-                    ok: r.all_ok(),
-                    message: if r.all_ok() {
-                        "All OK".into()
-                    } else {
-                        "Some failed".into()
-                    },
-                })
-                .ok();
-            }
+            Cmd::CheckDeps => deps_report(&tx, true),
+            Cmd::InstallDeps => deps_report(&tx, false),
 
             Cmd::Download { url, md5 } => {
                 tx.send(WMsg::Downloading(true)).ok();

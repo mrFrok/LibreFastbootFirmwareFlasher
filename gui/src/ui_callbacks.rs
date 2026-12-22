@@ -840,28 +840,25 @@ fn fastbootd_fallback_text(lang: &str, status: lfff_lib::flasher::FastbootdStatu
 }
 
 fn firmware_error_text(lang: &str, e: &str) -> String {
-    let pick = |en: &str, ru: &str, cn: &str, tw: &str| match lang {
-        "ru" => ru.to_string(),
-        "zh-CN" => cn.to_string(),
-        "zh-TW" => tw.to_string(),
-        _ => en.to_string(),
-    };
     if e.starts_with("The link gave a web page") {
-        pick(
+        tr(
+            lang,
             e,
             "По ссылке пришла веб-страница, а не архив прошивки. Проверьте, что ссылка прямая и не устарела.",
             "链接返回的是网页，而不是固件压缩包。请检查链接是否为直链且未过期。",
             "連結回傳的是網頁，而不是韌體壓縮檔。請檢查連結是否為直連且未過期。",
         )
     } else if e.starts_with("This file is not a ZIP") {
-        pick(
+        tr(
+            lang,
             e,
             "Этот файл не архив прошивки ZIP.",
             "此文件不是 ZIP 固件压缩包。",
             "此檔案不是 ZIP 韌體壓縮檔。",
         )
     } else if e.starts_with("No flashable .img") {
-        pick(
+        tr(
+            lang,
             e,
             "В прошивке не нашлось образов разделов (.img).",
             "固件中没有找到分区镜像（.img）。",
