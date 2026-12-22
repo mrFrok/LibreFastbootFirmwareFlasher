@@ -467,11 +467,6 @@ pub fn foreign_payload_dumper() -> Option<PathBuf> {
     (!is_payload_dumper_rust(&p)).then_some(p)
 }
 
-/// Check if payload_dumper is runnable.
-fn pdg_is_runnable() -> bool {
-    find_payload_dumper_rust().is_some()
-}
-
 /// ~/.local/bin, but only when it is already in $PATH — installing there
 /// otherwise produces a binary nothing can find.
 fn local_bin_in_path() -> Option<std::path::PathBuf> {
@@ -480,15 +475,6 @@ fn local_bin_in_path() -> Option<std::path::PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path).any(|p| p == lb).then_some(lb)
 }
-
-#[cfg(unix)]
-fn set_exec(p: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o755));
-}
-
-#[cfg(not(unix))]
-fn set_exec(_p: &Path) {}
 
 /// The release asset and its expected sha256 for this platform, or `None`
 /// where there is no pinned prebuilt binary.
@@ -509,7 +495,7 @@ fn install_payload_dumper(on_log: &dyn Fn(String)) -> DepResult {
         error: String::new(),
     };
 
-    if pdg_is_runnable() {
+    if find_payload_dumper_rust().is_some() {
         result.already_installed = true;
         return result;
     }
@@ -605,7 +591,7 @@ fn install_payload_dumper(on_log: &dyn Fn(String)) -> DepResult {
         return result;
     }
 
-    set_exec(&binary);
+    let _ = crate::utils::set_executable(&binary);
 
     // Sanity check BEFORE installing: the downloaded binary must actually run
     // (catches wrong-architecture downloads and corrupted archives).
@@ -626,7 +612,7 @@ fn install_payload_dumper(on_log: &dyn Fn(String)) -> DepResult {
         fs::create_dir_all(&local_bin).ok();
         let dest = local_bin.join("payload_dumper");
         if fs::copy(&binary, &dest).is_ok() {
-            set_exec(&dest);
+            let _ = crate::utils::set_executable(&dest);
             on_log(format!("  Installed to {}", dest.display()));
             result.installed = true;
             return result;
@@ -661,7 +647,7 @@ fn install_payload_dumper(on_log: &dyn Fn(String)) -> DepResult {
         fs::create_dir_all(&local_bin).ok();
         let local_dest = local_bin.join("payload_dumper");
         if fs::copy(&binary, &local_dest).is_ok() {
-            set_exec(&local_dest);
+            let _ = crate::utils::set_executable(&local_dest);
             on_log(format!(
                 "  Installed to {}  (add ~/.local/bin to PATH if needed)",
                 local_dest.display()

@@ -123,26 +123,6 @@ pub fn list_fastboot_devices() -> Vec<String> {
         .collect()
 }
 
-/// Return serial numbers of devices in fastbootd mode only.
-pub fn list_fastbootd_devices() -> Vec<String> {
-    let r = run_cmd(&["fastboot", "devices"], 5);
-    if r.code != 0 || r.stdout.is_empty() {
-        return Vec::new();
-    }
-    r.stdout
-        .lines()
-        .filter_map(|line| {
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() >= 2 && parts[1] == "fastbootd" {
-                Some(parts[0].to_string())
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
-/// Return serial numbers of devices reachable via adb.
 /// The phone's model (`ro.product.model`, e.g. `RMX3709`) over adb; `None`
 /// when no phone answers there (fastboot, fastbootd, no USB debugging).
 pub fn adb_model(serial: Option<&str>) -> Option<String> {
@@ -156,6 +136,7 @@ pub fn adb_model(serial: Option<&str>) -> Option<String> {
     (r.code == 0 && !model.is_empty()).then(|| model.to_string())
 }
 
+/// Return serial numbers of devices reachable via adb.
 pub fn list_adb_devices() -> Vec<String> {
     let r = run_cmd(&["adb", "devices"], 5);
     if r.code != 0 {

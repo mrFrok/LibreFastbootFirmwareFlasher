@@ -447,18 +447,6 @@ pub fn ensure_asset(
     Ok(dest)
 }
 
-#[cfg(unix)]
-fn set_exec(p: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(p, fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("could not make {} executable: {e}", p.display()))
-}
-
-#[cfg(not(unix))]
-fn set_exec(_p: &Path) -> Result<(), String> {
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
 // adb
 // ---------------------------------------------------------------------------
@@ -586,7 +574,8 @@ pub fn patch_firmware(
             (ksud, vec!["-m".into(), p(module), "-i".into(), p(init)])
         }
     };
-    set_exec(&ksud)?;
+    crate::utils::set_executable(&ksud)
+        .map_err(|e| format!("could not make {} executable: {e}", ksud.display()))?;
     let ksud_s = ksud.to_string_lossy().to_string();
     // The borrowed ksud's own list is not the fork's: its module was checked.
     if !matches!(site, PatchSite::Borrowed { .. }) {

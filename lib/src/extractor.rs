@@ -399,31 +399,8 @@ fn run_payload_dumper(
     }
     let output_result = wait_cancellable(child, cancel);
 
-    fn strip_ansi(s: &str) -> String {
-        let mut out = String::with_capacity(s.len());
-        let mut chars = s.chars().peekable();
-        while let Some(ch) = chars.next() {
-            if ch == '\x1b' {
-                if chars.peek() == Some(&'[') {
-                    chars.next();
-                    for c in chars.by_ref() {
-                        if c.is_ascii_alphabetic() {
-                            break;
-                        }
-                    }
-                }
-            } else {
-                out.push(ch);
-            }
-        }
-        out
-    }
-
     fn is_noise(s: &str) -> bool {
         if s.contains("[00:") {
-            return true;
-        }
-        if s.contains("\x1b") {
             return true;
         }
         if s == "[" || s == "]" {
@@ -443,7 +420,7 @@ fn run_payload_dumper(
             for bytes in [&out.stdout, &out.stderr] {
                 let text = String::from_utf8_lossy(bytes);
                 for line in text.lines() {
-                    let t = strip_ansi(line.trim());
+                    let t = crate::session_log::strip_ansi(line.trim());
                     if !t.is_empty()
                         && !is_noise(&t)
                         && let Some(cb) = on_log

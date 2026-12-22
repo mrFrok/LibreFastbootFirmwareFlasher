@@ -393,6 +393,18 @@ fn tool_present(tool: &str) -> bool {
     which::which(tool).is_ok()
 }
 
+/// Make a file executable (0o755 on Unix); a no-op elsewhere.
+#[cfg(unix)]
+pub fn set_executable(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+}
+
+#[cfg(not(unix))]
+pub fn set_executable(_path: &Path) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// Check whether each tool is available in $PATH.
 pub fn check_tools(tools: &[&str]) -> HashMap<String, bool> {
     tools
