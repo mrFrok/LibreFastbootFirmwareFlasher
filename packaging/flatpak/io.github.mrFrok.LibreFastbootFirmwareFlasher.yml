@@ -82,12 +82,12 @@ modules:
       - install -Dm644 ${FLATPAK_ID}.metainfo.xml -t /app/share/metainfo
     sources:
       - type: archive
-        url: https://github.com/mrFrok/LibreFastbootFirmwareFlasher/releases/download/v3.7.6/lfff-gui-linux-x86_64.tar.gz
-        sha256: a2acd29cc033ce7899bc3c85e65b8df6ec51a7c27fe6cccbc530454e0fcb72ca
+        url: https://github.com/mrFrok/LibreFastbootFirmwareFlasher/releases/download/v3.7.7/lfff-gui-linux-x86_64.tar.gz
+        sha256: 166b0f63be029577d9e75162ae381287533cf5cbdf0bdd7f8e828ec824d42d81
         strip-components: 0
       - type: archive
-        url: https://github.com/mrFrok/LibreFastbootFirmwareFlasher/releases/download/v3.7.6/lfff-linux-x86_64.tar.gz
-        sha256: b730122568f99c7464d70113dde96955f848a2cd2c59710b19acec6bb2f7bb33
+        url: https://github.com/mrFrok/LibreFastbootFirmwareFlasher/releases/download/v3.7.7/lfff-linux-x86_64.tar.gz
+        sha256: 33d64d84dd38585a47172c71d10df4d074ad8f19e2f97a6232cd307895b65cae
         strip-components: 0
       - type: file
         path: ../../lfff-gui.desktop

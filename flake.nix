@@ -124,8 +124,8 @@
             # different layout, so darwin falls back to the source build.
             url = "https://github.com/mrFrok/LibreFastbootFirmwareFlasher/releases/download/v${version}/lfff-gui-linux-${arch}.tar.gz";
             hash = {
-              x86_64 = "sha256-oqzSnMAzzniZvDyF5luN9uxRp8J/5szLxTBFTg/Lcso=";
-              aarch64 = "sha256-t4rVg9j7GMLhKLXDKk0OkQFTnOEhcMEatTIkZZjHpDA=";
+              x86_64 = "sha256-FmsPY74ClXfZ51FirjgSh1M89cvfC91/joKOyCTULYE=";
+              aarch64 = "sha256-4LKyBDVatQv8CfFyqU9kGJO44JHFAl9fn9FpOk10l8k=";
             }.${arch};
           };
 
@@ -162,8 +162,8 @@
           src = pkgs.fetchurl {
             url = "https://github.com/mrFrok/LibreFastbootFirmwareFlasher/releases/download/v${version}/lfff-linux-${arch}.tar.gz";
             hash = {
-              x86_64 = "sha256-tzASJWj5nHRk1wET3elpVfhIos0sWXELGazsa7L3uzM=";
-              aarch64 = "sha256-vhtrIYxAEq/A3JkDQTxs2bIXAQ117Hekcq/iIsUrkVg=";
+              x86_64 = "sha256-M9ZNhN04WFpHFyxx0Q300HStjxni+XpiMs0weJW2XK4=";
+              aarch64 = "sha256-mvxfCI8HC93nPIpRiN1CvX7+0xH76sA4OQMDtxoUPbc=";
             }.${arch};
           };
 
