@@ -3,6 +3,29 @@
 Each release's section below becomes its GitHub release notes
 (`scripts/release-notes.py`); the release fails without one.
 
+## 3.7.7
+
+### Fixes
+
+- A flash refused before writing anything (a custom ROM whose super layout
+  cannot be built, a missing super size, an excluded patched image and so
+  on) now shows the refusal itself in the GUI and CLI. It used to be
+  reported as "Flash aborted by user".
+- Partitions skipped after a failed write no longer make a completed
+  install look failed: the GUI reports the rest as installed and lists
+  what was skipped. A failed attempt that was retried is dropped from the
+  results too.
+- Custom ROM installs no longer stop with "could not read the size of
+  super" when `getvar partition-size:super` is refused. The partition name
+  is read from `super-partition-name` and `getvar all` is checked first.
+- Missing logical partitions such as `my_company` and `my_preload` are
+  created with the other slot's size when it has them, otherwise with 0
+  and then 4096 if creation fails. Creating them with 0 on OPlus fastbootd
+  made the following write fail with `No such file or directory`.
+- Root patching accepts GKI kernels whose release string carries `-gki`
+  instead of `androidNN` (for example LineageOS `5.10.276-gki-…`).
+- SukiSU Ultra is now SukiSU Nova: its name and repository are updated.
+
 ## 3.7.6
 
 ### Fixes
