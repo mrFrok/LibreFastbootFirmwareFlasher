@@ -199,6 +199,8 @@ pub struct FlashResult {
     pub success: bool,
     pub error: String,
     pub duration_s: f64,
+    /// Failed, but the user chose to skip it and continue.
+    pub skipped: bool,
 }
 
 /// A flash session containing all results from a flash operation.
@@ -211,6 +213,8 @@ pub struct FlashSession {
     pub aborted: bool,
     pub dry_run: bool,
     pub end_reason: Option<String>,
+    /// Why the session stopped before finishing, as shown to the user.
+    pub abort_detail: Option<String>,
     /// Dynamic partitions the phone did not have, created by fastbootd in
     /// group `default`. The phone boots, but the next OTA may refuse them
     /// until the OTA repair is run.
@@ -227,12 +231,29 @@ impl FlashSession {
             aborted: false,
             dry_run,
             end_reason: None,
+            abort_detail: None,
             outside_group: Vec::new(),
         }
     }
 
+    fn abort_with(&mut self, reason: &str, detail: impl Into<String>) {
+        self.aborted = true;
+        self.end_reason = Some(reason.to_string());
+        self.abort_detail = Some(detail.into());
+    }
+
     pub fn failed(&self) -> Vec<&FlashResult> {
-        self.results.iter().filter(|r| !r.success).collect()
+        self.results
+            .iter()
+            .filter(|r| !r.success && !r.skipped)
+            .collect()
+    }
+
+    pub fn skipped(&self) -> Vec<&FlashResult> {
+        self.results
+            .iter()
+            .filter(|r| !r.success && r.skipped)
+            .collect()
     }
 
     pub fn succeeded(&self) -> Vec<&FlashResult> {
@@ -817,6 +838,7 @@ fn flash_partition_inner(
             success: false,
             error: "Cancelled by user".into(),
             duration_s: duration,
+            skipped: false,
         };
     }
 
@@ -827,6 +849,7 @@ fn flash_partition_inner(
             success: true,
             error: String::new(),
             duration_s: duration,
+            skipped: false,
         }
     } else {
         FlashResult {
@@ -835,6 +858,7 @@ fn flash_partition_inner(
             success: false,
             error: if err.is_empty() { out } else { err },
             duration_s: duration,
+            skipped: false,
         }
     }
 }
@@ -981,6 +1005,46 @@ fn is_logical(base_args: &[String], name: &str) -> Option<bool> {
     parse_is_logical(&format!("{}\n{}", r.stdout, r.stderr), name)
 }
 
+fn partition_size(base_args: &[String], name: &str) -> Option<u64> {
+    let mut cmd = base_args.to_vec();
+    cmd.push("getvar".into());
+    cmd.push(format!("partition-size:{name}"));
+    let refs: Vec<&str> = cmd.iter().map(|s| s.as_str()).collect();
+    let r = run_cmd(&refs, 10);
+    parse_partition_size(&format!("{}\n{}", r.stdout, r.stderr), name)
+}
+
+/// Sizes to try for `create-logical-partition`: the other slot's size when
+/// it has the partition, else 0 and then 4096 — some OPlus fastbootd builds
+/// leave a zero-sized partition without extents and refuse to write it.
+fn creation_sizes(other_size: Option<u64>) -> Vec<u64> {
+    match other_size {
+        Some(s) if s > 0 => vec![s],
+        _ => vec![0, 4096],
+    }
+}
+
+fn create_logical_partition(
+    base_args: &[String],
+    name: &str,
+    other_size: Option<u64>,
+) -> Result<(), String> {
+    let mut last_err = String::new();
+    for size in creation_sizes(other_size) {
+        let mut cmd = base_args.to_vec();
+        cmd.push("create-logical-partition".into());
+        cmd.push(name.into());
+        cmd.push(size.to_string());
+        let refs: Vec<&str> = cmd.iter().map(|s| s.as_str()).collect();
+        let r = run_cmd(&refs, 15);
+        if r.code == 0 {
+            return Ok(());
+        }
+        last_err = r.stderr.trim().to_string();
+    }
+    Err(last_err)
+}
+
 /// fastbootd answers a partition it does not have with an error,
 /// `getvar:is-logical:<name> FAILED (remote: 'Unknown partition')` — and
 /// fastboot still exits 0 for a failed getvar. Any `remote:` answer is the
@@ -1054,11 +1118,15 @@ pub fn prepare_super_with_log(
             // slot is empty (Virtual A/B after an update, or an older LFFF
             // deleted it). fastbootd can only put it in `default`; one
             // summary below rather than a warning per partition.
-            let r = run("create-logical-partition", &[name, "0"]);
-            if r.code == 0 {
-                outside_group.push(name.clone());
-            } else {
-                warn!("create-logical-partition {}: {}", name, r.stderr);
+            let other_name = name
+                .strip_suffix(&format!("_{active_slot}"))
+                .map(|base| format!("{base}_{}", other_slot(active_slot)));
+            let other_size = other_name
+                .as_deref()
+                .and_then(|n| partition_size(&base_args, n));
+            match create_logical_partition(&base_args, name, other_size) {
+                Ok(()) => outside_group.push(name.clone()),
+                Err(e) => warn!("create-logical-partition {}: {}", name, e),
             }
         }
     }
@@ -1101,22 +1169,16 @@ fn prepare_stand_in_slot(
         match is_logical(&base_args, &name) {
             Some(true) => ready.push((*base).to_string()),
             Some(false) => {
-                let mut cmd = base_args.clone();
-                cmd.push("create-logical-partition".into());
-                cmd.push(name.clone());
-                cmd.push("0".into());
-                let refs: Vec<&str> = cmd.iter().map(|s| s.as_str()).collect();
-                let r = run_cmd(&refs, 15);
-                if r.code == 0 {
-                    on_log(format!(
-                        "Created {name} (fastbootd puts it in group default)"
-                    ));
-                    ready.push((*base).to_string());
-                } else {
-                    on_log(format!(
-                        "WARNING: could not create {name}: {}",
-                        r.stderr.trim()
-                    ));
+                let other = format!("{base}_{}", other_slot(slot));
+                let other_size = partition_size(&base_args, &other);
+                match create_logical_partition(&base_args, &name, other_size) {
+                    Ok(()) => {
+                        on_log(format!(
+                            "Created {name} (fastbootd puts it in group default)"
+                        ));
+                        ready.push((*base).to_string());
+                    }
+                    Err(e) => on_log(format!("WARNING: could not create {name}: {e}")),
                 }
             }
             None => on_log(format!(
@@ -1523,12 +1585,6 @@ fn fastboot_is_waiting(stderr: &str) -> bool {
         .is_some_and(|(_, after)| after.trim().lines().count() <= 1)
 }
 
-/// The size of super from `fastboot getvar partition-size:super`, 0 when
-/// there is none.
-fn parse_super_size(out: &str) -> u64 {
-    parse_partition_size(out, "super").unwrap_or(0)
-}
-
 /// The answer to `fastboot getvar partition-size:<name>`; `None` without
 /// one. The key holds a colon itself, so not parse_fastboot_getvar.
 fn parse_partition_size(out: &str, name: &str) -> Option<u64> {
@@ -1772,27 +1828,30 @@ fn flash_batch_with_log(
         loop {
             let result =
                 flash_partition_with_log(image_path, partition, slot, serial, on_log, Some(cancel));
-            let cancelled = result.error == "Cancelled by user";
-            let success = result.success;
-            let error = result.error.clone();
-            session.results.push(result);
-
-            if cancelled {
+            if result.error == "Cancelled by user" {
+                session.results.push(result);
                 on_log("Flash cancelled by user".into());
                 return stop(session, "Cancelled");
             }
-            if success {
+            if result.success {
+                session.results.push(result);
                 break;
             }
+            let error = result.error.clone();
             match on_failure(partition, slot, &error) {
                 FailureAction::Retry => {
                     on_log(format!("Retrying {}_{} …", partition, slot));
                 }
                 FailureAction::Skip => {
+                    session.results.push(FlashResult {
+                        skipped: true,
+                        ..result
+                    });
                     on_log(format!("Skipping {}_{} — continuing", partition, slot));
                     break;
                 }
                 FailureAction::Abort => {
+                    session.results.push(result);
                     on_log(format!(
                         "Flash aborted due to {}_{} failure",
                         partition, slot
@@ -1905,9 +1964,9 @@ pub fn run_flash_session_with_log(
     let images = match apply_image_overrides(images, &options.image_overrides, skip_partitions) {
         Ok(i) => i,
         Err(e) => {
-            on_log(format!("Refusing to flash: {e}"));
-            session.aborted = true;
-            session.end_reason = Some("OverrideRefused".into());
+            let msg = format!("Refusing to flash: {e}");
+            on_log(msg.clone());
+            session.abort_with("OverrideRefused", msg);
             return session;
         }
     };
@@ -1976,9 +2035,9 @@ pub fn run_flash_session_with_log(
     let modem_fastbootd = route == ModemRoute::Fastbootd;
 
     if route == ModemRoute::NeedsSystem {
-        on_log("Refusing to flash: the modem is flashed from fastbootd into the other slot, which needs the system in the same flash — and this one has none. Flash the system too, or choose the bootloader method on purpose.".into());
-        session.aborted = true;
-        session.end_reason = Some("ModemNeedsSystem".into());
+        let msg = "Refusing to flash: the modem is flashed from fastbootd into the other slot, which needs the system in the same flash — and this one has none. Flash the system too, or choose the bootloader method on purpose.";
+        on_log(msg.into());
+        session.abort_with("ModemNeedsSystem", msg);
         return session;
     }
     if is_mediatek {
@@ -2001,12 +2060,12 @@ pub fn run_flash_session_with_log(
             .filter(|n| is_super_partition(n))
             .collect();
         if !dynamic.is_empty() {
-            on_log(format!(
+            let msg = format!(
                 "Refusing to flash: with the modem in fastbootd the phone switches to the other slot, which would have no {}. Flash them, or use the bootloader method.",
                 dynamic.join(", ")
-            ));
-            session.aborted = true;
-            session.end_reason = Some("SkippedDynamic".into());
+            );
+            on_log(msg.clone());
+            session.abort_with("SkippedDynamic", msg);
             return session;
         }
         if options.skip_without_copy {
@@ -2024,12 +2083,12 @@ pub fn run_flash_session_with_log(
                 .filter(|n| !options.keep_images.contains_key(*n))
                 .collect();
             if !unsaved.is_empty() {
-                on_log(format!(
+                let msg = format!(
                     "Refusing to flash: with the modem in fastbootd the phone switches to the other slot, and {} were not copied from the phone — the new slot would keep its old copies. Start the install from Android with root for Shell, so they can be copied.",
                     unsaved.join(", ")
-                ));
-                session.aborted = true;
-                session.end_reason = Some("SkippedNotSaved".into());
+                );
+                on_log(msg.clone());
+                session.abort_with("SkippedNotSaved", msg);
                 return session;
             }
             let mut kept: Vec<(&str, &PathBuf)> = held
@@ -2113,9 +2172,9 @@ pub fn run_flash_session_with_log(
                     "Could not detect the active slot (fastboot getvar current-slot failed)."
                         .into(),
                 );
-                on_log("Refusing to flash: dynamic partitions written to the wrong slot make the device unbootable. Check that the device is in fastbootd and try again.".into());
-                session.aborted = true;
-                session.end_reason = Some("SlotDetectFailed".into());
+                let msg = "Refusing to flash: dynamic partitions written to the wrong slot make the device unbootable. Check that the device is in fastbootd and try again.";
+                on_log(msg.into());
+                session.abort_with("SlotDetectFailed", msg);
                 return session;
             }
         };
@@ -2138,26 +2197,32 @@ pub fn run_flash_session_with_log(
             };
             let (_, out, err) = fastboot_cmd_serial(serial, &["getvar", "all"], 30);
             let getvar_all = format!("{out}\n{err}");
-            // Asked on its own: OnePlus 15 leaves it out of `getvar all`, and
-            // for a second or two after coming from Android its fastbootd
-            // answers "Could not open partition" — so asked again a while.
+            // `fastboot wipe-super` follows `super-partition-name` too: some
+            // phones do not call the physical partition "super".
+            let super_name = fastboot_getvar(serial, "super-partition-name", 10)
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "super".into());
+            let size_var = format!("partition-size:{super_name}");
+            // The list may already have it. Otherwise asked on its own:
+            // OnePlus 15 leaves it out of `getvar all`, and for a second or
+            // two after coming from Android its fastbootd answers "Could not
+            // open partition" — so asked again a while.
+            let mut super_size = parse_partition_size(&getvar_all, &super_name).unwrap_or(0);
             let mut answer = String::new();
-            let mut super_size = 0;
             for attempt in 0..10 {
-                if attempt > 0 {
-                    std::thread::sleep(Duration::from_secs(1));
-                }
-                let (_, so, se) =
-                    fastboot_cmd_serial(serial, &["getvar", "partition-size:super"], 10);
-                answer = format!("{so}\n{se}");
-                super_size = parse_super_size(&answer);
                 if super_size != 0 {
                     break;
                 }
+                if attempt > 0 {
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+                let (_, so, se) = fastboot_cmd_serial(serial, &["getvar", &size_var], 10);
+                answer = format!("{so}\n{se}");
+                super_size = parse_partition_size(&answer, &super_name).unwrap_or(0);
             }
             if super_size == 0 {
                 on_log(format!(
-                    "fastboot getvar partition-size:super answered: {}",
+                    "fastboot getvar {size_var} answered: {}",
                     answer.split_whitespace().collect::<Vec<_>>().join(" ")
                 ));
             }
@@ -2182,11 +2247,11 @@ pub fn run_flash_session_with_log(
                         (Some(r), Vec::new())
                     }
                     Err(e) => {
-                        on_log(format!(
+                        let msg = format!(
                             "Refusing to flash: super cannot be rebuilt for this custom ROM — {e}. Nothing was flashed"
-                        ));
-                        session.aborted = true;
-                        session.end_reason = Some("CustomRomLayout".into());
+                        );
+                        on_log(msg.clone());
+                        session.abort_with("CustomRomLayout", msg);
                         return session;
                     }
                 }
@@ -2270,9 +2335,9 @@ pub fn run_flash_session_with_log(
             }
         }
         if stubs.len() != stub_files.len() {
-            on_log("Could not write the stand-in images — nothing was flashed".into());
-            session.aborted = true;
-            session.end_reason = Some("StubWriteFailed".into());
+            let msg = "Could not write the stand-in images — nothing was flashed";
+            on_log(msg.into());
+            session.abort_with("StubWriteFailed", msg);
             return session;
         }
 
@@ -2287,12 +2352,12 @@ pub fn run_flash_session_with_log(
                 target.to_uppercase()
             ));
             if let Err(e) = set_active_slot(serial, target) {
-                on_log(format!(
+                let msg = format!(
                     "Could not switch to slot {} — nothing was flashed: {e}",
                     target.to_uppercase()
-                ));
-                session.aborted = true;
-                session.end_reason = Some("SetActiveFailed".into());
+                );
+                on_log(msg.clone());
+                session.abort_with("SetActiveFailed", msg);
                 return session;
             }
             Some(target.to_string())
@@ -2405,10 +2470,10 @@ pub fn run_flash_session_with_log(
         if !super_imgs.is_empty() {
             if let Some(r) = &rebuild {
                 if let Err(e) = wipe_super(serial, &r.image, on_log) {
-                    on_log(format!("Refusing to flash dynamic partitions: {e}"));
+                    let msg = format!("Refusing to flash dynamic partitions: {e}");
+                    on_log(msg.clone());
                     warn_switched_slot(switched.as_deref(), on_log);
-                    session.aborted = true;
-                    session.end_reason = Some("WipeSuperFailed".into());
+                    session.abort_with("WipeSuperFailed", msg);
                     return session;
                 }
             } else {
@@ -2527,6 +2592,7 @@ pub fn run_flash_session_with_log(
                         success: false,
                         error: "Could not enter bootloader mode".into(),
                         duration_s: 0.0,
+                        skipped: false,
                     });
                 }
             }
@@ -2828,17 +2894,28 @@ mod tests {
     #[test]
     fn super_size_is_read_from_its_own_getvar() {
         assert_eq!(
-            parse_super_size("partition-size:super: 0x3F9800000\nFinished. Total time: 0.001s"),
-            SUPER
+            parse_partition_size(
+                "partition-size:super: 0x3F9800000\nFinished. Total time: 0.001s",
+                "super"
+            ),
+            Some(SUPER)
         );
         assert_eq!(
-            parse_super_size("(bootloader) partition-size:super:0x3F9800000"),
-            SUPER
+            parse_partition_size("(bootloader) partition-size:super:0x3F9800000", "super"),
+            Some(SUPER)
         );
         assert_eq!(
-            parse_super_size("getvar:partition-size:super FAILED (remote: 'unknown')"),
-            0
+            parse_partition_size(
+                "getvar:partition-size:super FAILED (remote: 'unknown')",
+                "super"
+            ),
+            None
         );
+        // The physical partition can have another name, and the answer can
+        // also come inside `getvar all`.
+        let all = "(bootloader) partition-size:super_a:0x3F9800000\n";
+        assert_eq!(parse_partition_size(all, "super_a"), Some(SUPER));
+        assert_eq!(parse_partition_size(all, "super"), None);
     }
 
     // A getvar that got no answer must not read as "not logical": that
@@ -3020,6 +3097,12 @@ mod tests {
         options.skip_without_copy = false;
         let (session, _) = run(&options);
         assert_eq!(session.end_reason.as_deref(), Some("SkippedNotSaved"));
+        assert!(
+            session
+                .abort_detail
+                .as_deref()
+                .is_some_and(|m| m.contains("were not copied"))
+        );
 
         options.keep_images = HashMap::from([
             ("abl".into(), dir.path().join("saved-abl")),
@@ -3035,6 +3118,39 @@ mod tests {
         fs::write(dir.path().join("vendor.img"), []).unwrap();
         let (session, _) = run(&options);
         assert_eq!(session.end_reason.as_deref(), Some("SkippedDynamic"));
+    }
+
+    #[test]
+    fn skipped_failures_are_not_failures() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = FirmwareSource::Extracted(dir.path().into());
+        let mut session = FlashSession::new(&source, None, false);
+        let result = |partition: &str, success, skipped| FlashResult {
+            partition: partition.into(),
+            slot: "a".into(),
+            success,
+            error: if success {
+                String::new()
+            } else {
+                "failed".into()
+            },
+            duration_s: 0.0,
+            skipped,
+        };
+        session.results.push(result("boot", true, false));
+        session.results.push(result("vendor_boot", false, true));
+        session.results.push(result("modem", false, false));
+        assert_eq!(session.succeeded().len(), 1);
+        assert_eq!(session.skipped().len(), 1);
+        assert_eq!(session.failed().len(), 1);
+        assert_eq!(session.failed()[0].partition, "modem");
+    }
+
+    #[test]
+    fn created_partitions_copy_the_other_slots_size_or_fall_back() {
+        assert_eq!(creation_sizes(Some(335872)), [335872]);
+        assert_eq!(creation_sizes(Some(0)), [0, 4096]);
+        assert_eq!(creation_sizes(None), [0, 4096]);
     }
 
     #[test]

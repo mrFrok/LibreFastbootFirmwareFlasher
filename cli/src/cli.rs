@@ -223,12 +223,12 @@ pub enum Commands {
 
         /// Root the phone: patch the firmware's init_boot (or boot) with
         /// 'ksu' (KernelSU), 'ksun' (KernelSU Next) or 'sukisu' (SukiSU
-        /// Ultra), each from its latest release, and flash it instead
+        /// Nova), each from its latest release, and flash it instead
         #[arg(long, value_name = "FORK", value_parser = ["ksu", "ksun", "sukisu"])]
         root: Option<String>,
     },
 
-    /// Root the phone with KernelSU, KernelSU Next or SukiSU Ultra: patch the
+    /// Root the phone with KernelSU, KernelSU Next or SukiSU Nova: patch the
     /// init_boot (or boot) of the firmware the phone runs now and flash it to
     /// the active slot
     Root {
@@ -236,7 +236,7 @@ pub enum Commands {
         firmware_dir: PathBuf,
 
         /// 'ksu' (KernelSU), 'ksun' (KernelSU Next) or 'sukisu' (SukiSU
-        /// Ultra); the latest release is used
+        /// Nova); the latest release is used
         #[arg(long, value_name = "FORK", value_parser = ["ksu", "ksun", "sukisu"])]
         fork: String,
 

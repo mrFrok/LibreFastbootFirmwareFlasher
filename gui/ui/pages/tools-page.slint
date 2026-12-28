@@ -264,7 +264,7 @@ export component RepairPage inherits VerticalLayout {
 export component RootPage inherits VerticalLayout {
     // Unpacked firmwares, newest first (finished_extractions).
     in property <[string]> firmwares;
-    // Index in RootFork::ALL: KernelSU, KernelSU Next, SukiSU Ultra.
+    // Index in RootFork::ALL: KernelSU, KernelSU Next, SukiSU Nova.
     in-out property <int> fork: 0;
     // Index in firmwares, -1 for none.
     in-out property <int> firmware: -1;
@@ -301,7 +301,7 @@ export component RootPage inherits VerticalLayout {
 
         Segmented {
             segment-width: 140px;
-            items: ["KernelSU", "KernelSU Next", "SukiSU Ultra"];
+            items: ["KernelSU", "KernelSU Next", "SukiSU Nova"];
             current: root.fork;
             selected(i) => {
                 root.fork = i;

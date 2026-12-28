@@ -1,5 +1,5 @@
 //! `lfff root` and `lfff flash --root`: patch init_boot (or boot) with
-//! KernelSU, KernelSU Next or SukiSU Ultra and flash it.
+//! KernelSU, KernelSU Next or SukiSU Nova and flash it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

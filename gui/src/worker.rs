@@ -1102,7 +1102,10 @@ fn do_flash(
     })
     .ok();
     let failed = session.failed().len();
+    let skipped = session.skipped();
+    let skipped_count = skipped.len();
     let total = session.results.len();
+    let ok = session.succeeded().len();
     let success = !session.aborted && failed == 0;
     for r in session.failed() {
         let level = if session
@@ -1119,6 +1122,19 @@ fn do_flash(
             level,
             2,
             format!("{}_{}: {}", r.partition, r.slot, r.error),
+        );
+    }
+    for r in &skipped {
+        log(
+            tx,
+            LogLevel::Warn,
+            2,
+            format!(
+                "Skipped by user: {}_{} ({})",
+                r.partition,
+                r.slot,
+                r.error.trim()
+            ),
         );
     }
 
@@ -1155,8 +1171,8 @@ fn do_flash(
         firmware_path: source.path().display().to_string(),
         device_serial: serial.as_deref().unwrap_or("unknown").to_string(),
         device_product: resolved_device_product,
-        total_partitions: session.results.len(),
-        succeeded: session.succeeded().len(),
+        total_partitions: total,
+        succeeded: ok,
         failed,
         aborted: session.aborted,
         duration_s,
@@ -1198,16 +1214,31 @@ fn do_flash(
             detail_lines.join("\n")
         )
     } else if session.aborted {
-        "Flash aborted by user".into()
-    } else if !session.outside_group.is_empty() {
-        format!(
-            "Done! {}/{} OK\n\nBefore each of the next two system updates, run \"Repair updates (OTA)\": {} partition(s) of the new slot were created outside their group, and the second update may fail otherwise.",
-            total,
-            total,
-            session.outside_group.len()
-        )
+        match session.end_reason.as_deref() {
+            Some("UserAborted") => "Flash aborted by user".into(),
+            _ => session
+                .abort_detail
+                .clone()
+                .unwrap_or_else(|| "Flash aborted".into()),
+        }
+    } else if !session.outside_group.is_empty() || skipped_count > 0 {
+        let mut text = format!("Done! {}/{} OK", ok, total);
+        if skipped_count > 0 {
+            let names: Vec<String> = skipped
+                .iter()
+                .map(|r| format!("{}_{}", r.partition, r.slot))
+                .collect();
+            text.push_str(&format!("\n\nSkipped by user: {}", names.join(", ")));
+        }
+        if !session.outside_group.is_empty() {
+            text.push_str(&format!(
+                "\n\nBefore each of the next two system updates, run \"Repair updates (OTA)\": {} partition(s) of the new slot were created outside their group, and the second update may fail otherwise.",
+                session.outside_group.len()
+            ));
+        }
+        text
     } else {
-        format!("Done! {}/{} OK", total, total)
+        format!("Done! {}/{} OK", ok, total)
     };
     let failed_partitions: Vec<String> = session
         .failed()
@@ -1220,8 +1251,10 @@ fn do_flash(
         format!("{}/{} partitions failed", failed, total)
     } else if session.aborted {
         "Flash aborted".into()
+    } else if skipped_count > 0 {
+        format!("{}/{} OK, {} skipped", ok, total, skipped_count)
     } else {
-        format!("{}/{} OK", total, total)
+        format!("{}/{} OK", ok, total)
     };
     tx.send(WMsg::FlashComplete {
         success,

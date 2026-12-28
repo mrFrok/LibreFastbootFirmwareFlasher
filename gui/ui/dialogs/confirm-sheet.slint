@@ -143,7 +143,7 @@ export component ConfirmSheet inherits FocusScope {
     // Custom ROM, at the user's own risk: super is always wiped and rebuilt
     // from the ROM's layout. Needs super-plan; Install waits without it.
     in-out property <bool> custom-rom;
-    // Root: index in RootFork::ALL (KernelSU, KernelSU Next, SukiSU Ultra),
+    // Root: index in RootFork::ALL (KernelSU, KernelSU Next, SukiSU Nova),
     // -1 off; the patched init_boot is flashed instead of the stock one.
     in-out property <int> root-fork: -1;
     in-out property <bool> root-manager: true;
@@ -720,7 +720,7 @@ export component ConfirmSheet inherits FocusScope {
 
                                 Text {
                                     width: 446px;
-                                    text: Tr.t("Root: patch init_boot with KernelSU, KernelSU Next or SukiSU Ultra", "Root: пропатчить init_boot через KernelSU, KernelSU Next или SukiSU Ultra", "Root：用 KernelSU、KernelSU Next 或 SukiSU Ultra 修补 init_boot", "Root：用 KernelSU、KernelSU Next 或 SukiSU Ultra 修補 init_boot");
+                                    text: Tr.t("Root: patch init_boot with KernelSU, KernelSU Next or SukiSU Nova", "Root: пропатчить init_boot через KernelSU, KernelSU Next или SukiSU Nova", "Root：用 KernelSU、KernelSU Next 或 SukiSU Nova 修补 init_boot", "Root：用 KernelSU、KernelSU Next 或 SukiSU Nova 修補 init_boot");
                                     font-size: 14px;
                                     font-weight: 500;
                                     color: MaterialPalette.on-surface;
@@ -745,7 +745,7 @@ export component ConfirmSheet inherits FocusScope {
 
                             Segmented {
                                 segment-width: 136px;
-                                items: ["KernelSU", "KernelSU Next", "SukiSU Ultra"];
+                                items: ["KernelSU", "KernelSU Next", "SukiSU Nova"];
                                 current: root.root-fork;
                                 selected(i) => {
                                     root.root-fork = i;

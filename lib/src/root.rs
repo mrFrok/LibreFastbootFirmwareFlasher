@@ -1,5 +1,5 @@
 //! Root: patch `init_boot` (or `boot`) with KernelSU, KernelSU Next or
-//! SukiSU Ultra, using the fork's own `ksud boot-patch` from its latest
+//! SukiSU Nova, using the fork's own `ksud boot-patch` from its latest
 //! GitHub release.
 //!
 //! `ksud` is run on the PC when the release has a build for it (KernelSU and
@@ -35,7 +35,7 @@ impl RootFork {
         match self {
             RootFork::KernelSu => "tiann/KernelSU",
             RootFork::KernelSuNext => "KernelSU-Next/KernelSU-Next",
-            RootFork::SukiSu => "SukiSU-Ultra/SukiSU-Ultra",
+            RootFork::SukiSu => "SukiSU-Nova/SukiSU-Nova",
         }
     }
 
@@ -44,7 +44,7 @@ impl RootFork {
         match self {
             RootFork::KernelSu => "KernelSU",
             RootFork::KernelSuNext => "KernelSU Next",
-            RootFork::SukiSu => "SukiSU Ultra",
+            RootFork::SukiSu => "SukiSU Nova",
         }
     }
 
@@ -145,7 +145,7 @@ pub enum PatchSite {
     Host { asset: String },
     /// Its Android build, run right here in Termux.
     Termux { asset: String },
-    /// A fork with no build for this computer (SukiSU Ultra): KernelSU's
+    /// A fork with no build for this computer (SukiSU Nova): KernelSU's
     /// ksud for it (`tool`) patches with the fork's own module and init,
     /// both from the fork's release.
     Borrowed {
@@ -314,7 +314,9 @@ fn lz4_legacy(data: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 /// The KMI of a kernel release string: `6.12.23-android16-5-o-g…` →
-/// `android16-6.12`. `None` for a kernel that is not GKI.
+/// `android16-6.12`. A custom GKI build that replaced the tag with `-gki`
+/// (`5.10.276-gki-g…`) gets the first KMI generation of its kernel version.
+/// `None` for a kernel that is not GKI.
 pub fn parse_kmi(release: &str) -> Option<String> {
     let mut nums = release.split(|c: char| !c.is_ascii_digit());
     let major = nums.next().filter(|s| !s.is_empty())?;
@@ -322,15 +324,28 @@ pub fn parse_kmi(release: &str) -> Option<String> {
     if !release.starts_with(&format!("{major}.{minor}")) {
         return None;
     }
-    let at = release.find("android")?;
-    let digits: String = release[at + 7..]
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect();
-    if digits.is_empty() {
+    if let Some(at) = release.find("android") {
+        let digits: String = release[at + 7..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        if !digits.is_empty() {
+            return Some(format!("android{digits}-{major}.{minor}"));
+        }
+    }
+    if !release.to_ascii_lowercase().contains("gki") {
         return None;
     }
-    Some(format!("android{digits}-{major}.{minor}"))
+    let first = match (major, minor) {
+        ("5", "10") => "android12-5.10",
+        ("5", "15") => "android13-5.15",
+        ("6", "1") => "android14-6.1",
+        ("6", "6") => "android15-6.6",
+        ("6", "12") => "android16-6.12",
+        ("6", "18") => "android17-6.18",
+        _ => return None,
+    };
+    Some(first.into())
 }
 
 /// The KMI from the `Linux version …` banner inside a kernel image.
@@ -362,7 +377,7 @@ pub fn kmi_from_boot_image(path: &Path) -> Result<String, String> {
     let data = fs::read(path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
     let kernel = decompress_kernel(boot_kernel(&data)?)?;
     kmi_from_kernel(&kernel).ok_or_else(|| {
-        "the kernel in boot.img is not a GKI kernel (no androidNN in its version), so KernelSU's LKM cannot be used".into()
+        "the kernel in boot.img is not a GKI kernel (no androidNN or gki in its version), so KernelSU's LKM cannot be used".into()
     })
 }
 
@@ -714,6 +729,16 @@ mod tests {
             parse_kmi("5.10.198-android12-9-00085-g226a9632f13d").as_deref(),
             Some("android12-5.10")
         );
+        // Custom ROM GKI kernels drop the androidNN tag (LineageOS senna).
+        assert_eq!(
+            parse_kmi("5.10.276-gki-gcd546aaa4653").as_deref(),
+            Some("android12-5.10")
+        );
+        assert_eq!(
+            parse_kmi("6.12.69-gki-g1234").as_deref(),
+            Some("android16-6.12")
+        );
+        assert_eq!(parse_kmi("5.10.276-custom-g1234"), None);
         assert_eq!(parse_kmi("7.2.15-zen1-1-zen"), None);
         assert_eq!(parse_kmi("4.19.157-perf+"), None);
     }

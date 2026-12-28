@@ -575,7 +575,15 @@ pub fn run(
         eprintln!("\n{}", "✓ Flash completed successfully".green().bold());
         0
     } else if session.aborted {
-        eprintln!("\n{}", "✗ Flash aborted by user".red().bold());
+        let reason = match session.end_reason.as_deref() {
+            Some("Cancelled") => "Flash cancelled by user".to_string(),
+            Some("UserAborted") => "Flash aborted by user".to_string(),
+            _ => session
+                .abort_detail
+                .clone()
+                .unwrap_or_else(|| "Flash aborted".to_string()),
+        };
+        eprintln!("\n{}", format!("✗ {reason}").red().bold());
         1
     } else {
         eprintln!(
