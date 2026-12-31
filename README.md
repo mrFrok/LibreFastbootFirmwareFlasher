@@ -362,6 +362,7 @@ lfff completion fish > ~/.config/fish/completions/lfff.fish
 | realme GT Neo 5 SE | RMX3700 | Works |
 | OnePlus 15 | CPH274X | Works |
 | OnePlus 13R / Ace 5 | CPH2645 / PJZ110 | Works |
+| realme 11 5G | RMX3780 | Works |
 
 Other OnePlus / OPPO / realme phones with a Snapdragon SoC and an A/B layout
 should work. MediaTek phones may.
